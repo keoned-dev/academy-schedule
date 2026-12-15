@@ -559,7 +559,7 @@ private fun DayTitleBanner(day: DaySchedule, isToday: Boolean) {
 private enum class LessonStatus { NONE, LIVE, UPCOMING }
 
 private fun getLessonTimeStatus(timeStr: String): LessonStatus {
-    val match = Regex("(\d{1,2})[.:](\d{2})\s*[-–—]\s*(\d{1,2})[.:](\d{2})").find(timeStr) ?: return LessonStatus.NONE
+    val match = Regex("""(\d{1,2})[.:](\d{2})\s*[-–—]\s*(\d{1,2})[.:](\d{2})""").find(timeStr) ?: return LessonStatus.NONE
     return try {
         val start = LocalTime.of(match.groupValues[1].toInt(), match.groupValues[2].toInt())
         val end = LocalTime.of(match.groupValues[3].toInt(), match.groupValues[4].toInt())
