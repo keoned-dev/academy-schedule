@@ -23,6 +23,24 @@ HEADERS = {
 }
 
 WEEKDAYS_RU = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
+
+WEEKDAY_HINTS = {
+    "пнд": 0,
+    "понед": 0,
+    "втр": 1,
+    "втор": 1,
+    "срд": 2,
+    "сред": 2,
+    "чтв": 3,
+    "четв": 3,
+    "птн": 4,
+    "пятн": 4,
+    "сбт": 5,
+    "субб": 5,
+    "вск": 6,
+    "воскр": 6,
+}
+
 MONTHS_RU = {
     "январ": 1,
     "феврал": 2,
@@ -145,20 +163,63 @@ def collect_pdf_links() -> list[str]:
 
 
 def fix_spaced_letters(text: str) -> str:
-    def _join(m: re.Match) -> str:
-        return m.group(0).replace(" ", "")
+    """Исправляет артефакты разрядки и склейки слов из Word/PDF."""
+    if not text:
+        return ""
 
-    return re.sub(
+    # 1. Полная разрядка вроде 'У п р а в л е н и е' или 'С п о р т з а л'
+    text = re.sub(
         r"(?<![А-Яа-яЁёA-Za-z0-9])(?:[А-Яа-яЁё]\s){3,}[А-Яа-яЁё](?![А-Яа-яЁёA-Za-z0-9])",
-        _join,
+        lambda m: m.group(0).replace(" ", ""),
         text,
     )
+
+    # 2. Разрядка в начале слова: 'У г оловный' -> 'Уголовный', 'Ф и з ическая' -> 'Физическая'
+    text = re.sub(
+        r"(?<![А-Яа-яЁё])([А-ЯЁ])\s([а-яё])\s([а-яё])\s([а-яё]{2,})",
+        r"\1\2\3\4",
+        text,
+    )
+    text = re.sub(
+        r"(?<![А-Яа-яЁё])([А-ЯЁ])\s([бгджзйлмнпртфхцчшщъыьэюя])\s([а-яё]{2,})",
+        r"\1\2\3",
+        text,
+    )
+
+    # 3. Разорванные типы занятий и учёные степени
+    replacements = [
+        (r"(?<![А-Яа-яЁё])П\s+З(?![А-Яа-яЁё])", "ПЗ"),
+        (r"(?<![А-Яа-яЁё])Л\s+К(?![А-Яа-яЁё])", "ЛК"),
+        (r"(?<![А-Яа-яЁё])Л\s+А\s+Б(?![А-Яа-яЁё])", "ЛАБ"),
+        (r"(?<![А-Яа-яЁё])С\s+Е\s+М(?![А-Яа-яЁё])", "СЕМ"),
+        (r"(?<![А-Яа-яЁё])Э\s+К\s+З(?![А-Яа-яЁё])", "ЭКЗ"),
+        (r"(?<![А-Яа-яЁё])з\s*а\s*ч\s*[её]\s*т(?![А-Яа-яЁё])", "зачет"),
+        (r"(?<![А-Яа-яЁё])э\s*к\s*з\s*а\s*м\s*е\s*н(?![А-Яа-яЁё])", "экзамен"),
+        (r"(?<![А-Яа-яЁё])к\s*о\s*н\s*с\s*у\s*л\s*ь\s*т\s*а\s*ц\s*и\s*я(?![А-Яа-яЁё])", "консультация"),
+        (r"(?<![А-Яа-яЁё])Д\s*-\s*р(?![А-Яа-яЁё])", "Д-р"),
+        (r"(?<![А-Яа-яЁё])н\s+аук(?![А-Яа-яЁё])", "наук"),
+        (r"(?<![А-Яа-яЁё])К\s+анд\.", "Канд."),
+        (r"\bI\s+V\b", "IV"),
+        (r"\bI\s+I\s+I\b", "III"),
+        (r"\bI\s+I\b", "II"),
+    ]
+    for pat, repl in replacements:
+        text = re.sub(pat, repl, text, flags=re.IGNORECASE if repl in ("зачет", "экзамен", "консультация") else 0)
+
+    # 4. Слипшиеся слова на стыке строчной и заглавной ('ИсторияРоссии' -> 'История России')
+    text = re.sub(r"([а-яё])([А-ЯЁ])", r"\1 \2", text)
+
+    # 5. Лишние пробелы перед знаками препинания и внутри скобок
+    text = re.sub(r"\s+([.,;:)])", r"\1", text)
+    text = re.sub(r"(\()\s+", r"\1", text)
+    text = re.sub(r"\s{2,}", " ", text).strip()
+    return text
 
 
 def clean_room(raw_room: str | None) -> str:
     if not raw_room:
         return ""
-    return re.sub(r"\s+", "", raw_room).strip()
+    return re.sub(r"\s+", "", raw_room).strip(".,;:")
 
 
 def normalize_time(raw_time: str | None) -> str:
@@ -176,11 +237,28 @@ def normalize_time(raw_time: str | None) -> str:
     return s_compact
 
 
+def is_valid_time_slot(time_str: str) -> bool:
+    """Проверяет, что строка действительно является временем пары, а не заголовком 'Пара'."""
+    if not time_str:
+        return False
+    low = time_str.lower()
+    if low in ("пара", "время", "часы"):
+        return False
+    return bool(re.search(r"\d{1,2}[.:]\d{2}", time_str))
+
+
 def time_sort_key(time_str: str) -> tuple[int, int]:
     m = re.search(r"(\d{1,2})[.:](\d{2})", time_str)
     if m:
         return int(m.group(1)), int(m.group(2))
     return (99, 99)
+
+
+def is_plausible_schedule_date(d: date, ref_date: date | None = None) -> bool:
+    """Отсекает фантомные даты прошлых лет (например, 2020/2021 из-за обрезанного года)."""
+    ref = ref_date or date.today()
+    delta = (d - ref).days
+    return -180 <= delta <= 240
 
 
 def guess_year_for_month_day(day: int, month: int, ref_date: date | None = None) -> int:
@@ -200,22 +278,23 @@ def guess_year_for_month_day(day: int, month: int, ref_date: date | None = None)
 
 
 def parse_date_from_text(raw_text: str | None, ref_date: date | None = None) -> str | None:
+    """Извлекает дату ДД.ММ.ГГГГ (только 4-значный год или словесная дата, без фантомного DD.MM.YY)."""
     if not raw_text:
         return None
 
+    # 1. Цифровой формат строго с 4-значным годом (прямой и перевёрнутый)
     cleaned = re.sub(r"\s+", "", raw_text)
     for candidate in (cleaned, cleaned[::-1]):
-        m = re.search(r"(\d{2})\.(\d{2})\.(\d{4})", candidate)
-        if m:
+        for m in re.finditer(r"(\d{2})\.(\d{2})\.(\d{4})", candidate):
             d, mo, y = int(m.group(1)), int(m.group(2)), int(m.group(3))
-            if 1 <= d <= 31 and 1 <= mo <= 12 and 2020 <= y <= 2035:
-                return f"{d:02d}.{mo:02d}.{y}"
-        m2 = re.search(r"(\d{2})\.(\d{2})\.(\d{2})(?!\d)", candidate)
-        if m2:
-            d, mo, y = int(m2.group(1)), int(m2.group(2)), 2000 + int(m2.group(3))
-            if 1 <= d <= 31 and 1 <= mo <= 12 and 2020 <= y <= 2035:
-                return f"{d:02d}.{mo:02d}.{y}"
+            try:
+                dt = date(y, mo, d)
+            except ValueError:
+                continue
+            if is_plausible_schedule_date(dt, ref_date):
+                return dt.strftime("%d.%m.%Y")
 
+    # 2. Словесный формат: 'Пятница 11 декабря' / '11 декабря 2026'
     low = fix_spaced_letters(re.sub(r"\s+", " ", raw_text)).lower()
     m_ru = re.search(r"(\d{1,2})\s+([а-яё]{3,12})(?:\s+(\d{4}))?", low)
     if m_ru:
@@ -231,45 +310,137 @@ def parse_date_from_text(raw_text: str | None, ref_date: date | None = None) -> 
             year_num = int(year_str) if year_str else guess_year_for_month_day(day_num, month_num, ref_date)
             try:
                 dt = date(year_num, month_num, day_num)
-                return dt.strftime("%d.%m.%Y")
+                if is_plausible_schedule_date(dt, ref_date):
+                    return dt.strftime("%d.%m.%Y")
             except ValueError:
                 pass
 
     return None
 
 
-def extract_vertical_cell_text(page: pdfplumber.page.Page, bbox: tuple[float, float, float, float]) -> str:
+def extract_weekday_hint(raw_text: str | None) -> int | None:
+    if not raw_text:
+        return None
+    low = re.sub(r"\s+", "", raw_text).lower()
+    for candidate in (low, low[::-1]):
+        for key, wd in WEEKDAY_HINTS.items():
+            if key in candidate:
+                return wd
+    return None
+
+
+def _group_rotated_chars_into_columns(chars: list[dict]) -> list[list[dict]]:
+    """Группирует повёрнутые символы в вертикальные колонки по перекрытию X-интервалов (чтобы '.' не отрывалась от цифр)."""
+    sorted_chars = sorted(chars, key=lambda c: (c["x0"], c["x1"]))
+    columns: list[dict] = []
+    for ch in sorted_chars:
+        cx0, cx1 = ch["x0"], ch["x1"]
+        placed = False
+        for col in columns:
+            # Перекрываются по X или совпадают по правой/левой границе (базовой линии)
+            overlaps = min(cx1, col["x1"]) >= max(cx0, col["x0"]) - 1.0
+            same_baseline = abs(cx1 - col["x1"]) <= 3.0 or abs(cx0 - col["x0"]) <= 3.0
+            if overlaps or same_baseline:
+                col["chars"].append(ch)
+                col["x0"] = min(col["x0"], cx0)
+                col["x1"] = max(col["x1"], cx1)
+                placed = True
+                break
+        if not placed:
+            columns.append({"x0": cx0, "x1": cx1, "chars": [ch]})
+    return [col["chars"] for col in columns]
+
+
+def extract_vertical_date_clusters(
+    page: pdfplumber.page.Page,
+    bbox: tuple[float, float, float, float],
+    ref_date: date | None = None,
+) -> tuple[list[tuple[float, float, str]], str]:
+    """
+    Читает все символы в области колонки 'дн' (игнорируя внутренние линии таблицы)
+    и возвращает список найденных дат с их Y-границами [(y_top, y_bot, 'DD.MM.YYYY'), ...] + сырой текст.
+    """
     x0, top, x1, bottom = bbox
     cell_chars = [
         c
         for c in page.chars
-        if (x0 - 1.5) <= ((c["x0"] + c["x1"]) / 2) <= (x1 + 1.5)
-        and (top - 1.5) <= ((c["top"] + c["bottom"]) / 2) <= (bottom + 1.5)
+        if (x0 - 2.0) <= ((c["x0"] + c["x1"]) / 2.0) <= (x1 + 2.0)
+        and (top - 2.0) <= ((c["top"] + c["bottom"]) / 2.0) <= (bottom + 2.0)
         and c.get("text", "").strip()
     ]
     if not cell_chars:
-        return ""
+        return [], ""
 
     rotated_count = sum(1 for c in cell_chars if not c.get("upright", True))
-    if rotated_count >= len(cell_chars) / 2:
-        sorted_by_x = sorted(cell_chars, key=lambda c: c["x0"])
-        columns: list[list[dict]] = []
-        for ch in sorted_by_x:
-            if not columns or abs(ch["x0"] - columns[-1][0]["x0"]) > 4.0:
-                columns.append([ch])
+    if rotated_count >= len(cell_chars) / 2.0:
+        # Сначала кластеризуем по Y, чтобы разделить разные даты, если в одном блоке их несколько
+        by_y = sorted(cell_chars, key=lambda c: c["top"])
+        y_clusters: list[list[dict]] = []
+        for ch in by_y:
+            if not y_clusters:
+                y_clusters.append([ch])
             else:
-                columns[-1].append(ch)
-        lines = []
-        for col in columns:
-            col_sorted = sorted(col, key=lambda c: -c["top"])
-            lines.append("".join(c["text"] for c in col_sorted))
-        return " ".join(lines)
+                prev_max_bot = max(x["bottom"] for x in y_clusters[-1])
+                if ch["top"] - prev_max_bot > 16.0:
+                    y_clusters.append([ch])
+                else:
+                    y_clusters[-1].append(ch)
 
+        found_dates: list[tuple[float, float, str]] = []
+        all_texts: list[str] = []
+
+        for cluster in y_clusters:
+            cols = _group_rotated_chars_into_columns(cluster)
+            col_texts = []
+            for col in cols:
+                col_sorted = sorted(col, key=lambda c: -((c["top"] + c["bottom"]) / 2.0))
+                col_texts.append("".join(c["text"] for c in col_sorted))
+            cluster_text = " ".join(col_texts)
+            all_texts.append(cluster_text)
+
+            c_top = min(c["top"] for c in cluster)
+            c_bot = max(c["bottom"] for c in cluster)
+            d_str = parse_date_from_text(cluster_text, ref_date)
+            if d_str:
+                found_dates.append((c_top, c_bot, d_str))
+
+        full_text = " | ".join(all_texts)
+        # Если по кластерам дату не нашло (например, дата сама была разорвана >16pt), пробуем склеить весь блок целиком
+        if not found_dates:
+            cols = _group_rotated_chars_into_columns(cell_chars)
+            whole_text = " ".join(
+                "".join(c["text"] for c in sorted(col, key=lambda c: -((c["top"] + c["bottom"]) / 2.0)))
+                for col in cols
+            )
+            d_str = parse_date_from_text(whole_text, ref_date)
+            if d_str:
+                found_dates.append((top, bottom, d_str))
+            full_text = whole_text
+
+        return found_dates, full_text
+
+    # Горизонтальный текст
     cropped = page.within_bbox((max(0, x0), max(0, top), min(page.width, x1), min(page.height, bottom)))
-    return cropped.extract_text() or ""
+    text = cropped.extract_text(x_tolerance_ratio=0.18) or ""
+    d_str = parse_date_from_text(text, ref_date)
+    if d_str:
+        return [(top, bottom, d_str)], text
+    return [], text
+
+
+def normalize_lesson_type(raw_type: str) -> str:
+    t = raw_type.upper().strip(".,;:")
+    if t in ("ЗАЧЁТ", "ЗАЧ"):
+        return "ЗАЧЕТ"
+    if t in ("КОНСУЛЬТАЦИЯ",):
+        return "КОНС"
+    if t in ("ЭКЗ",):
+        return "ЭКЗАМЕН"
+    return t
 
 
 def parse_lesson_cell(raw_text: str | None, extract_inline_room: bool = False) -> tuple[dict | None, str]:
+    """Разбирает ячейку занятия. Возвращает (lesson_dict, inline_room)."""
     if not raw_text or not raw_text.strip():
         return None, ""
 
@@ -280,51 +451,105 @@ def parse_lesson_cell(raw_text: str | None, extract_inline_room: bool = False) -
     inline_room = ""
     if extract_inline_room:
         joined_full = " ".join(lines)
+
+        # 1. Явное 'ауд. 404', 'ауд. 102Ц', 'каб. 205' (никогда не цепляет инициалы преподавателя!)
         m_aud = re.search(
-            r"(?:ауд\.?|а\.|каб\.?)\s*([А-Яа-яЁёA-Za-z0-9\-/]+(?:\s*к\.?\d+)?)",
+            r"(?<![А-Яа-яЁё])(?:ауд\.?|каб\.?)\s*(\d{2,4}[А-Яа-яЁёA-Za-z\-/]*|Спортзал|ДОТ)",
             joined_full,
             flags=re.IGNORECASE,
+        )
+        # 2. Строго строчное 'а. 404' перед цифрой (инициалы 'А.В.', 'А.Г.', 'О.А.' не трогает!)
+        m_short_a = re.search(
+            r"(?<![А-Яа-яЁё])а\.\s*(\d{2,4}[А-Яа-яЁёA-Za-z\-/]*)",
+            joined_full,
         )
         if m_aud:
             inline_room = clean_room(m_aud.group(1))
             joined_full = (joined_full[: m_aud.start()] + " " + joined_full[m_aud.end() :]).strip()
-            lines = [joined_full]
+            lines = [fix_spaced_letters(joined_full)]
+        elif m_short_a:
+            inline_room = clean_room(m_short_a.group(1))
+            joined_full = (joined_full[: m_short_a.start()] + " " + joined_full[m_short_a.end() :]).strip()
+            lines = [fix_spaced_letters(joined_full)]
         elif re.search(r"\bспортзал\b", joined_full, flags=re.IGNORECASE):
             inline_room = "Спортзал"
         elif re.search(r"\b(ДОТ|дист\.?|онлайн)\b", joined_full, flags=re.IGNORECASE):
             inline_room = "ДОТ"
         else:
-            m_tail = re.search(r"\s(\d{3}[а-яА-Яa-zA-Z]?)$", joined_full)
+            # Номер аудитории в самом конце строки: '... 404' или '... 102Ц'
+            m_tail = re.search(r"\s+(\d{3}[А-Яа-яЁёA-Za-z]?)$", joined_full)
             if m_tail:
-                inline_room = m_tail.group(1)
+                inline_room = clean_room(m_tail.group(1))
                 joined_full = joined_full[: m_tail.start()].strip()
-                lines = [joined_full]
+                lines = [fix_spaced_letters(joined_full)]
 
-    type_idx = None
-    for idx, line in enumerate(lines):
-        token = line.upper().strip(".,;:")
-        if token in LESSON_TYPES:
-            type_idx = idx
-            break
+    full_text = " ".join(lines).strip()
 
-    if type_idx is not None:
-        subject = " ".join(lines[:type_idx]).strip()
-        lesson_type = lines[type_idx].upper().strip(".,;:")
-        teacher = ", ".join(lines[type_idx + 1 :]).strip()
+    # 1. Многословные типы занятий ('зачет с оценкой', 'диф. зачет', 'защита курсовых работ')
+    m_multi = re.search(
+        r"(?<![А-Яа-яЁё])(зач[её]т\s+с\s+оценкой|диф\.?\s*зач[её]т?|защита\s+курсовых\s+работ|защита\s+кр)(?![А-Яа-яЁё])",
+        full_text,
+        flags=re.IGNORECASE,
+    )
+    if m_multi:
+        subject = full_text[: m_multi.start()].strip(" ,-:")
+        matched_low = m_multi.group(1).lower()
+        lesson_type = "ДИФ.ЗАЧ" if ("оценк" in matched_low or "диф" in matched_low) else "КР"
+        teacher = full_text[m_multi.end() :].lstrip(" ,.-:").rstrip()
     else:
-        full_text = " ".join(lines)
-        m_type = re.search(
-            r"\b(ЛК|ПЗ|ЛАБ|СЕМ|КОНС|ЭКЗ|ЗАЧ|КР|Зачет|Зачёт|Экзамен|Консультация)\b",
-            full_text,
-        )
-        if m_type:
-            subject = full_text[: m_type.start()].strip(" ,-:")
-            lesson_type = m_type.group(1).upper()
-            teacher = full_text[m_type.end() :].lstrip(" ,.-:").rstrip()
+        # 2. Тип занятия на отдельной строке
+        type_idx = None
+        for idx, line in enumerate(lines):
+            token = line.upper().strip(".,;:")
+            if token in LESSON_TYPES:
+                type_idx = idx
+                break
+
+        if type_idx is not None:
+            subject = " ".join(lines[:type_idx]).strip()
+            lesson_type = normalize_lesson_type(lines[type_idx])
+            teacher = ", ".join(lines[type_idx + 1 :]).strip()
         else:
-            subject = full_text
-            lesson_type = ""
-            teacher = ""
+            # 3. Тип занятия внутри строки (регистронезависимо для зачет/экзамен/консультация)
+            m_type = re.search(
+                r"(?<![А-Яа-яЁё])(ЛК|ПЗ|ЛАБ|СЕМ|КОНС|ЭКЗ|ЗАЧ|КР|зачет|зачёт|экзамен|консультация)(?![А-Яа-яЁё])",
+                full_text,
+                flags=re.IGNORECASE,
+            )
+            if m_type:
+                raw_tok = m_type.group(1)
+                # Для коротких 2-3 буквенных аббревиатур (ЛК/ПЗ/КР/ЗАЧ/ЭКЗ) требуем верхний регистр,
+                # чтобы случайно не сработать на обычные слова; полные слова принимаем в любом регистре.
+                if len(raw_tok) <= 3 and not raw_tok.isupper():
+                    m_type = None
+
+            if m_type:
+                subject = full_text[: m_type.start()].strip(" ,-:")
+                lesson_type = normalize_lesson_type(m_type.group(1))
+                teacher = full_text[m_type.end() :].lstrip(" ,.-:").rstrip()
+            else:
+                # 4. Нет явного типа, но есть учёная степень/должность преподавателя — отделяем преподавателя
+                m_teach = re.search(
+                    r"(?<![А-Яа-яЁё])(Д-р\s|Канд\.|Профессор\b|Доцент\b|Ст\.\s*преподаватель\b|Преподаватель\b)",
+                    full_text,
+                )
+                if m_teach and m_teach.start() > 2:
+                    subject = full_text[: m_teach.start()].strip(" ,-:")
+                    lesson_type = ""
+                    teacher = full_text[m_teach.start() :].strip()
+                else:
+                    subject = full_text
+                    lesson_type = ""
+                    teacher = ""
+
+    # Если 'с оценкой' попало в начало поля teacher после переноса строки — переносим в тип ДИФ.ЗАЧ
+    if re.match(r"^с\s+оценкой\b", teacher, flags=re.IGNORECASE):
+        teacher = re.sub(r"^с\s+оценкой[\s,.:;-]*", "", teacher, flags=re.IGNORECASE).strip()
+        if lesson_type in ("ЗАЧЕТ", "ЗАЧ", ""):
+            lesson_type = "ДИФ.ЗАЧ"
+
+    subject = fix_spaced_letters(subject)
+    teacher = fix_spaced_letters(teacher)
 
     if not subject and not teacher:
         return None, ""
@@ -357,7 +582,19 @@ def add_lesson(schedule: dict, group_name: str, date_str: str, lesson: dict) -> 
     return 0
 
 
-def parse_horizontal_table(table: list[list[str | None]], header_idx: int, schedule: dict) -> int:
+def safe_extract_table(tbl_obj: pdfplumber.table.Table) -> list[list[str | None]]:
+    try:
+        return tbl_obj.extract(x_tolerance_ratio=0.16)
+    except TypeError:
+        return tbl_obj.extract(x_tolerance=1.5)
+
+
+def parse_horizontal_table(
+    table: list[list[str | None]],
+    header_idx: int,
+    schedule: dict,
+    ref_date: date | None = None,
+) -> int:
     added = 0
     header = table[header_idx]
     date_col = 0
@@ -380,7 +617,7 @@ def parse_horizontal_table(table: list[list[str | None]], header_idx: int, sched
     current_date: str | None = None
     for row in table[header_idx + 1 :]:
         if date_col < len(row):
-            found = parse_date_from_text(row[date_col])
+            found = parse_date_from_text(row[date_col], ref_date)
             if found:
                 current_date = found
 
@@ -388,7 +625,7 @@ def parse_horizontal_table(table: list[list[str | None]], header_idx: int, sched
             continue
 
         raw_group = re.sub(r"\s+", " ", (row[group_col] or "")).strip()
-        if not raw_group:
+        if not raw_group or raw_group.lower() == "группа":
             continue
         group_name = fix_spaced_letters(raw_group)
 
@@ -405,9 +642,17 @@ def parse_horizontal_table(table: list[list[str | None]], header_idx: int, sched
     return added
 
 
-def is_day_start_time(raw_time: str | None) -> bool:
-    norm = normalize_time(raw_time)
-    return norm.startswith("08.30")
+def resolve_next_weekday_date(prev_date_str: str, target_wd: int) -> str | None:
+    try:
+        prev_dt = datetime.strptime(prev_date_str, "%d.%m.%Y").date()
+    except ValueError:
+        return None
+    diff = (target_wd - prev_dt.weekday()) % 7
+    if diff == 0:
+        diff = 7
+    if 1 <= diff <= 6:
+        return (prev_dt + timedelta(days=diff)).strftime("%d.%m.%Y")
+    return None
 
 
 def parse_vertical_table(
@@ -416,6 +661,8 @@ def parse_vertical_table(
     table: list[list[str | None]],
     header_idx: int,
     schedule: dict,
+    ref_date: date | None = None,
+    carry_state: dict | None = None,
 ) -> int:
     added = 0
     header = table[header_idx]
@@ -449,83 +696,152 @@ def parse_vertical_table(
 
     header_bottom = header_row_obj.bbox[3]
 
-    day_ranges: list[tuple[float, float, str]] = []
+    # 1. Собираем цельные (неразрезанные) объединённые ячейки колонки 'дн' с валидной датой
+    merged_cell_dates: list[tuple[float, float, str]] = []
     for cell_bbox in table_obj.cells:
         cx0, ctop, cx1, cbottom = cell_bbox
         if abs(cx0 - day_x0) <= 6.0 and abs(cx1 - day_x1) <= 6.0 and ctop >= (header_bottom - 3.0):
-            vtext = extract_vertical_cell_text(page, cell_bbox)
-            found_date = parse_date_from_text(vtext)
-            if found_date:
-                day_ranges.append((ctop, cbottom, found_date))
+            clusters, _ = extract_vertical_date_clusters(page, cell_bbox, ref_date)
+            if len(clusters) == 1:
+                merged_cell_dates.append((ctop, cbottom, clusters[0][2]))
 
-    data_rows = table[header_idx + 1 :]
-    data_row_objs = table_obj.rows[header_idx + 1 :]
+    def find_merged_date(mid_y: float) -> str | None:
+        for ctop, cbot, d_str in merged_cell_dates:
+            if (ctop - 1.5) <= mid_y <= (cbot + 1.5):
+                return d_str
+        return None
 
-    if not day_ranges and data_rows:
-        blocks: list[list[int]] = []
-        for idx, row in enumerate(data_rows):
-            t_val = row[time_col] if time_col < len(row) else ""
-            if not blocks or is_day_start_time(t_val):
+    # 2. Фильтруем валидные строки с парами (отбрасываем повторные шапки вроде 'Пара' / 'ОГБ-21-3')
+    valid_entries: list[tuple[list[str | None], pdfplumber.table.Row, str, tuple[int, int]]] = []
+    for raw_row, row_obj in zip(table[header_idx + 1 :], table_obj.rows[header_idx + 1 :]):
+        if time_col >= len(raw_row):
+            continue
+        time_str = normalize_time(raw_row[time_col])
+        if not is_valid_time_slot(time_str):
+            continue
+        valid_entries.append((raw_row, row_obj, time_str, time_sort_key(time_str)))
+
+    if not valid_entries:
+        return 0
+
+    # 3. ВСЕГДА разбиваем строки на дневные блоки:
+    #    новый день начинается, когда время пары уменьшается/повторяется ИЛИ меняется дата в объединённой ячейке 'дн'.
+    blocks: list[list[int]] = []
+    for idx, (_, row_obj, _, t_key) in enumerate(valid_entries):
+        mid_y = (row_obj.bbox[1] + row_obj.bbox[3]) / 2.0
+        cur_merged = find_merged_date(mid_y)
+        if idx == 0:
+            blocks.append([idx])
+        else:
+            prev_row_obj = valid_entries[idx - 1][1]
+            prev_t_key = valid_entries[idx - 1][3]
+            prev_mid_y = (prev_row_obj.bbox[1] + prev_row_obj.bbox[3]) / 2.0
+            prev_merged = find_merged_date(prev_mid_y)
+
+            time_reset = t_key <= prev_t_key
+            merged_changed = (cur_merged is not None) and (prev_merged is not None) and (cur_merged != prev_merged)
+            if time_reset or merged_changed:
                 blocks.append([idx])
             else:
                 blocks[-1].append(idx)
-        for blk in blocks:
-            b_top = data_row_objs[blk[0]].bbox[1]
-            b_bot = data_row_objs[blk[-1]].bbox[3]
-            vtext = extract_vertical_cell_text(page, (day_x0, b_top, day_x1, b_bot))
-            found_date = parse_date_from_text(vtext)
-            if found_date:
-                day_ranges.append((b_top, b_bot, found_date))
 
-    current_date: str | None = None
-    for row_idx, row in enumerate(data_rows):
-        row_obj = data_row_objs[row_idx]
-        row_mid_y = (row_obj.bbox[1] + row_obj.bbox[3]) / 2.0
+    # 4. Для КАЖДОГО дневного блока определяем точную дату (читая всю вертикальную полосу блока целиком,
+    #    чтобы разрезанные горизонтальными линиями даты склеились обратно!).
+    last_date: str | None = carry_state.get("date") if carry_state else None
+    last_time: tuple[int, int] | None = carry_state.get("time") if carry_state else None
 
-        matched_date = None
-        for d_top, d_bot, d_str in day_ranges:
-            if (d_top - 2.0) <= row_mid_y <= (d_bot + 2.0):
-                matched_date = d_str
-                break
+    for blk_idx, blk in enumerate(blocks):
+        b_top = valid_entries[blk[0]][1].bbox[1]
+        b_bot = valid_entries[blk[-1]][1].bbox[3]
 
-        if not matched_date and day_col < len(row):
-            matched_date = parse_date_from_text(row[day_col])
+        # Проверяем, все ли строки блока уже однозначно покрыты merged_cell_dates
+        row_dates: list[str | None] = []
+        for idx in blk:
+            row_obj = valid_entries[idx][1]
+            mid_y = (row_obj.bbox[1] + row_obj.bbox[3]) / 2.0
+            row_dates.append(find_merged_date(mid_y))
 
-        if matched_date:
-            current_date = matched_date
+        if any(d is None for d in row_dates):
+            # Читаем все символы в колонке 'дн' по всей высоте блока (игнорируя внутренние линии)
+            clusters, raw_blk_text = extract_vertical_date_clusters(
+                page, (day_x0, b_top, day_x1, b_bot), ref_date
+            )
+            if not clusters:
+                # Небольшой допуск ±10pt на случай, если текст слегка вылез за границу строки
+                clusters, raw_blk_text = extract_vertical_date_clusters(
+                    page, (day_x0, b_top - 10.0, day_x1, b_bot + 10.0), ref_date
+                )
 
-        if not current_date or time_col >= len(row):
-            continue
+            if len(clusters) == 1:
+                row_dates = [clusters[0][2]] * len(blk)
+            elif len(clusters) > 1:
+                # В одном блоке оказалось 2+ даты (например, экзамены с 1 парой в день на разное время)
+                assigned: list[str | None] = []
+                for idx in blk:
+                    row_obj = valid_entries[idx][1]
+                    mid_y = (row_obj.bbox[1] + row_obj.bbox[3]) / 2.0
+                    # Ищем кластер, перекрывающий строку, либо ближайший по Y-центру
+                    best = min(
+                        clusters,
+                        key=lambda cl: 0.0 if (cl[0] - 2.0 <= mid_y <= cl[1] + 2.0) else abs(((cl[0] + cl[1]) / 2.0) - mid_y),
+                    )
+                    assigned.append(best[2])
+                row_dates = assigned
+            else:
+                # Дату целиком не прочли — пробуем по подсказке дня недели ('втр'/'срд'...) от предыдущей даты
+                wd_hint = extract_weekday_hint(raw_blk_text)
+                inferred = resolve_next_weekday_date(last_date, wd_hint) if (last_date and wd_hint is not None) else None
+                if inferred:
+                    row_dates = [inferred] * len(blk)
+                elif blk_idx == 0 and last_date and last_time and valid_entries[blk[0]][3] > last_time:
+                    # Продолжение того же дня на следующей странице PDF
+                    row_dates = [last_date] * len(blk)
 
-        time_str = normalize_time(row[time_col])
-        if not time_str:
-            continue
-
-        for group_name, subj_col, room_col in groups_cols:
-            if subj_col >= len(row):
+        for local_i, idx in enumerate(blk):
+            d_str = row_dates[local_i]
+            if not d_str:
                 continue
-            lesson, inline_room = parse_lesson_cell(row[subj_col], extract_inline_room=(room_col is None))
-            if not lesson:
-                continue
 
-            room = inline_room
-            if room_col is not None and room_col < len(row):
-                room = clean_room(row[room_col])
+            row, _, time_str, t_key = valid_entries[idx]
+            last_date = d_str
+            last_time = t_key
 
-            lesson["time"] = time_str
-            lesson["room"] = room
-            added += add_lesson(schedule, group_name, current_date, lesson)
+            for group_name, subj_col, room_col in groups_cols:
+                if subj_col >= len(row):
+                    continue
+                raw_subj = row[subj_col]
+                if not raw_subj or not raw_subj.strip():
+                    continue
+                if fix_spaced_letters(re.sub(r"\s+", " ", raw_subj).strip()) == group_name:
+                    continue
+
+                lesson, inline_room = parse_lesson_cell(raw_subj, extract_inline_room=(room_col is None))
+                if not lesson:
+                    continue
+
+                room = inline_room
+                if room_col is not None and room_col < len(row):
+                    room = clean_room(row[room_col])
+
+                lesson["time"] = time_str
+                lesson["room"] = room
+                added += add_lesson(schedule, group_name, d_str, lesson)
+
+    if carry_state is not None:
+        carry_state["date"] = last_date
+        carry_state["time"] = last_time
 
     return added
 
 
-def parse_pdf(pdf_bytes: bytes, source_url: str, schedule: dict) -> int:
+def parse_pdf(pdf_bytes: bytes, source_url: str, schedule: dict, ref_date: date | None = None) -> int:
     added = 0
+    carry_state: dict = {"date": None, "time": None}
     with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
         for page in pdf.pages:
             table_objs = page.find_tables()
             for tbl_obj in table_objs:
-                table = tbl_obj.extract()
+                table = safe_extract_table(tbl_obj)
                 if not table or len(table) < 2:
                     continue
 
@@ -546,9 +862,17 @@ def parse_pdf(pdf_bytes: bytes, source_url: str, schedule: dict) -> int:
                     continue
 
                 if is_horizontal:
-                    added += parse_horizontal_table(table, header_idx, schedule)
+                    added += parse_horizontal_table(table, header_idx, schedule, ref_date=ref_date)
                 else:
-                    added += parse_vertical_table(page, tbl_obj, table, header_idx, schedule)
+                    added += parse_vertical_table(
+                        page,
+                        tbl_obj,
+                        table,
+                        header_idx,
+                        schedule,
+                        ref_date=ref_date,
+                        carry_state=carry_state,
+                    )
     return added
 
 
@@ -598,6 +922,13 @@ def main():
         json.dump(output, f, ensure_ascii=False, indent=2)
 
     print(f"\nГотово! Сохранено в {args.output} | Групп: {len(sorted_schedule)}")
+    for check_group in ("ОЮБ-11-1", "ОГБ-11-3", "ОГБ-21-3"):
+        if check_group in sorted_schedule:
+            days_summary = ", ".join(
+                f"{info['weekday']} {info['date'][:5]} ({len(info['lessons'])})"
+                for info in sorted_schedule[check_group].values()
+            )
+            print(f"  Проверка {check_group}: {days_summary}")
 
 
 if __name__ == "__main__":
