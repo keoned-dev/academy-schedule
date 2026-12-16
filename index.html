@@ -17,6 +17,9 @@
       --text: #131924;
       --text-sec: #5D687A;
       --outline: #D8E0EC;
+      --window-bg: #FFF7ED;
+      --window-border: #FDBA74;
+      --window-text: #C2410C;
     }
     [data-theme="dark"] {
       --bg: #0E1117;
@@ -26,6 +29,9 @@
       --text: #F1F4F9;
       --text-sec: #9AA4B6;
       --outline: #2B3345;
+      --window-bg: #2A1D12;
+      --window-border: #7C2D12;
+      --window-text: #FDBA74;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -95,7 +101,7 @@
     }
     .day-wd { font-size: 13px; font-weight: 700; }
     .day-dt { font-size: 11px; opacity: 0.85; margin-top: 2px; }
-    .lessons { display: flex; flex-direction: column; gap: 10px; }
+    .lessons { display: flex; flex-direction: column; gap: 8px; }
     .card {
       background: var(--surface);
       border: 1px solid var(--outline);
@@ -123,11 +129,11 @@
     .badge-ex { background: #F59E0B; }
     .badge-other { background: #64748B; }
     .subject { font-size: 16px; font-weight: 600; line-height: 1.3; margin-bottom: 8px; }
-    .meta {
+.meta {
       display: flex;
       justify-content: space-between;
       align-items: flex-end;
-gap: 10px;
+      gap: 10px;
       font-size: 13px;
       color: var(--text-sec);
     }
@@ -139,6 +145,26 @@ gap: 10px;
       padding: 4px 10px;
       border-radius: 8px;
       font-size: 12px;
+    }
+    .break-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 4px 10px;
+      font-size: 13px;
+      color: var(--text-sec);
+    }
+    .window-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 9px 14px;
+      border-radius: 12px;
+      background: var(--window-bg);
+      border: 1px dashed var(--window-border);
+      color: var(--window-text);
+      font-size: 13px;
+      font-weight: 600;
     }
     .empty {
       text-align: center;
@@ -192,10 +218,45 @@ gap: 10px;
       return 'badge-other';
     }
 
+    function parseTimeRange(str) {
+      if (!str) return null;
+      var m = str.match(/(\d{1,2})[.:](\d{2})\s*[-–—]\s*(\d{1,2})[.:](\d{2})/);
+      if (!m) return null;
+      var start = parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+      var end = parseInt(m[3], 10) * 60 + parseInt(m[4], 10);
+      var h1 = m[1].length === 1 ? '0' + m[1] : m[1];
+      var h2 = m[3].length === 1 ? '0' + m[3] : m[3];
+      return {
+        start: start,
+        end: end,
+        startStr: h1 + ':' + m[2],
+        endStr: h2 + ':' + m[4]
+      };
+    }
+
+    function formatDuration(mins) {
+      var h = Math.floor(mins / 60);
+      var m = mins % 60;
+      if (h > 0) {
+        return m > 0 ? (h + ' ч ' + m + ' мин') : (h + ' ч');
+      }
+      var lastTwo = mins % 100;
+      var lastOne = mins % 10;
+      var word = 'минут';
+      if (lastTwo < 11) {
+        if (lastOne === 1) word = 'минута';
+        else if (lastOne >= 2 && lastOne <= 4) word = 'минуты';
+      } else if (lastTwo > 14) {
+        if (lastOne === 1) word = 'минута';
+        else if (lastOne >= 2 && lastOne <= 4) word = 'минуты';
+      }
+      return mins + ' ' + word;
+    }
+
     function loadSchedule() {
       document.getElementById('updated').textContent = 'Обновляем...';
       fetch('./schedule.json?t=' + Date.now())
-        .then(function(res) {
+.then(function(res) {
           if (!res.ok) throw new Error('HTTP ' + res.status);
           return res.json();
         })
@@ -238,7 +299,7 @@ gap: 10px;
       var todayIso = new Date().toISOString().slice(0, 10);
       if (isoDates.indexOf(selectedDate) === -1) {
         var found = '';
-for (var i = 0; i < isoDates.length; i++) {
+        for (var i = 0; i < isoDates.length; i++) {
           if (isoDates[i] >= todayIso) {
             found = isoDates[i];
             break;
@@ -294,6 +355,25 @@ for (var i = 0; i < isoDates.length; i++) {
           + room
           + '</div>'
           + '</div>';
+if (i < lessons.length - 1) {
+          var curT = parseTimeRange(l.time);
+          var nextT = parseTimeRange(lessons[i + 1].time);
+          if (curT && nextT && nextT.start > curT.end) {
+            var diff = nextT.start - curT.end;
+            var rangeStr = curT.endStr + '–' + nextT.startStr;
+            if (diff >= 90) {
+              html += '<div class="window-row">'
+                + '<span>☕ Окно • ' + formatDuration(diff) + '</span>'
+                + '<span>' + rangeStr + '</span>'
+                + '</div>';
+            } else {
+              html += '<div class="break-row">'
+                + '<span>🏃 Перемена ' + formatDuration(diff) + '</span>'
+                + '<span>' + rangeStr + '</span>'
+                + '</div>';
+            }
+          }
+        }
       }
       box.innerHTML = html;
     }
