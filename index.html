@@ -179,15 +179,16 @@ gap: 10px;
     var data = null;
     var selectedGroup = '';
     try {
-      selectedGroup = localStorage.getItem('bagsu_group') || '';
+      var saved = localStorage.getItem('bagsu_group');
+      selectedGroup = saved ? saved : '';
     } catch (e) {}
     var selectedDate = '';
 
     function badgeClass(type) {
-      var t = (type || '').toUpperCase();
+      var t = (type ? type : '').toUpperCase();
       if (t === 'ЛК') return 'badge-lk';
-      if (t === 'ПЗ'  t === 'ЛАБ'  t === 'СЕМ') return 'badge-pz';
-      if (t === 'ЭКЗ'  t === 'ЭКЗАМЕН'  t === 'ЗАЧ'  t === 'ЗАЧЕТ'  t === 'ДИФ.ЗАЧ' || t === 'КОНС') return 'badge-ex';
+      if (['ПЗ', 'ЛАБ', 'СЕМ'].indexOf(t) !== -1) return 'badge-pz';
+      if (['ЭКЗ', 'ЭКЗАМЕН', 'ЗАЧ', 'ЗАЧЕТ', 'ДИФ.ЗАЧ', 'КОНС'].indexOf(t) !== -1) return 'badge-ex';
       return 'badge-other';
     }
 
@@ -200,7 +201,8 @@ gap: 10px;
         })
         .then(function(json) {
           data = json;
-          document.getElementById('updated').textContent = 'Обновлено: ' + (data.updated_at || '—');
+          var upd = data.updated_at ? data.updated_at : '—';
+          document.getElementById('updated').textContent = 'Обновлено: ' + upd;
           renderGroups();
         })
         .catch(function(err) {
@@ -236,21 +238,21 @@ gap: 10px;
       var todayIso = new Date().toISOString().slice(0, 10);
       if (isoDates.indexOf(selectedDate) === -1) {
         var found = '';
-        for (var i = 0; i < isoDates.length; i++) {
-if (isoDates[i] >= todayIso) {
+for (var i = 0; i < isoDates.length; i++) {
+          if (isoDates[i] >= todayIso) {
             found = isoDates[i];
             break;
           }
         }
-        selectedDate = found || isoDates[0];
+        selectedDate = found ? found : isoDates[0];
       }
       var html = '';
       for (var j = 0; j < isoDates.length; j++) {
         var iso = isoDates[j];
         var d = groupDays[iso];
         var active = (iso === selectedDate) ? ' active' : '';
-        var wd = d.weekday || '';
-        var dt = (d.date || iso).slice(0, 5);
+        var wd = d.weekday ? d.weekday : '';
+        var dt = (d.date ? d.date : iso).slice(0, 5);
         html += '<div class="day-chip' + active + '" data-iso="' + iso + '">'
           + '<div class="day-wd">' + wd + '</div>'
           + '<div class="day-dt">' + dt + '</div>'
@@ -278,14 +280,17 @@ if (isoDates[i] >= todayIso) {
         var l = lessons[i];
         var badge = l.type ? '<span class="badge ' + badgeClass(l.type) + '">' + l.type + '</span>' : '';
         var room = l.room ? '<span class="room">ауд. ' + l.room + '</span>' : '';
+        var time = l.time ? l.time : '';
+        var subj = l.subject ? l.subject : '';
+        var teach = l.teacher ? l.teacher : '';
         html += '<div class="card">'
           + '<div class="card-top">'
-          + '<span class="time">' + (l.time || '') + '</span>'
+          + '<span class="time">' + time + '</span>'
           + badge
           + '</div>'
-          + '<div class="subject">' + (l.subject || '') + '</div>'
+          + '<div class="subject">' + subj + '</div>'
           + '<div class="meta">'
-          + '<span>' + (l.teacher || '') + '</span>'
+          + '<span>' + teach + '</span>'
           + room
           + '</div>'
           + '</div>';
