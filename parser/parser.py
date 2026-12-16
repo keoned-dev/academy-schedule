@@ -135,7 +135,7 @@ def collect_pdf_links(errors: list[str]) -> list[str]:
 
     print(f"Найдено кнопок (POST-форм) расписания: {len(forms)}")
 
-   seen_pdfs: dict[str, str] = {}
+    seen_pdfs: dict[str, str] = {}
 
     for idx, (label, action_url, payload) in enumerate(forms, 1):
         try:
