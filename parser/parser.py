@@ -576,11 +576,37 @@ def add_lesson(schedule: dict, group_name: str, date_str: str, lesson: dict) -> 
     group_data = schedule.setdefault(group_name, {})
     day_data = group_data.setdefault(iso_date, {"date": date_str, "weekday": weekday, "lessons": []})
 
-    if lesson not in day_data["lessons"]:
-        day_data["lessons"].append(lesson)
-        return 1
-    return 0
+    def norm(val: str | None) -> str:
+        return re.sub(r"\s+", "", (val or "")).lower()
 
+    new_key = (
+        norm(lesson.get("time")),
+        norm(lesson.get("subject")),
+        norm(lesson.get("teacher")),
+    )
+
+    for existing in day_data["lessons"]:
+        existing_key = (
+            norm(existing.get("time")),
+            norm(existing.get("subject")),
+            norm(existing.get("teacher")),
+        )
+        if existing_key == new_key:
+            # Дозаполняем тип занятия, если в первой записи его не было
+            if not existing.get("type") and lesson.get("type"):
+                existing["type"] = lesson["type"]
+
+            # Объединяем аудитории без дублей (например, "413 / 209")
+            new_room = (lesson.get("room") or "").strip()
+            if new_room:
+                existing_rooms = [r.strip() for r in (existing.get("room") or "").split("/") if r.strip()]
+                if new_room not in existing_rooms:
+                    existing_rooms.append(new_room)
+                    existing["room"] = " / ".join(existing_rooms)
+            return 0
+
+    day_data["lessons"].append(lesson)
+    return 1
 
 def safe_extract_table(tbl_obj: pdfplumber.table.Table) -> list[list[str | None]]:
     try:
