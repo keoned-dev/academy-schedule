@@ -6,6 +6,8 @@ import json
 import re
 import time
 from datetime import datetime, date, timezone, timedelta
+from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import urljoin, unquote
 
 import pdfplumber
@@ -46,7 +48,8 @@ MONTHS_RU = {
     "феврал": 2,
     "март": 3,
     "апрел": 4,
-    "ма": 5,
+    "мая": 5,
+    "май": 5,
     "июн": 6,
     "июл": 7,
     "август": 8,
@@ -77,9 +80,9 @@ PAIR_NUM_TO_TIME = {
     "2": "10.10-11.40",
     "3": "12.30-14.00",
     "4": "14.10-15.40",
-    "5": "15.50-17.20",
-    "6": "17.30-19.00",
-    "7": "19.10-20.40",
+    "5": "16.10-17.40",
+    "6": "17.50-19.20",
+    "7": "19.30-21.00",
 }
 
 SESSION = requests.Session()
@@ -110,7 +113,7 @@ def get_content_root(soup: BeautifulSoup) -> BeautifulSoup:
     return soup
 
 
-def collect_pdf_links() -> list[str]:
+def collect_pdf_links(errors: list[str]) -> list[str]:
     print(f"Читаю главную страницу: {BASE_URL}")
     soup = BeautifulSoup(fetch(BASE_URL).text, "html.parser")
 
@@ -156,10 +159,70 @@ def collect_pdf_links() -> list[str]:
                 f"(f={payload.get('f')}, u={payload.get('u')}, o={payload.get('o')}): +{found_here} PDF"
             )
         except Exception as e:
+            errors.append(f"форма {label}: {e}")
             print(f"  [{idx}/{len(forms)}] Ошибка при запросе формы ({payload}): {e}")
 
     print(f"Всего найдено уникальных PDF-файлов: {len(pdf_urls)}")
     return pdf_urls
+
+
+# ---------------------------------------------------------------------------
+# Нормализация названий: сравниваем тексты без пробелов и знаков.
+# ---------------------------------------------------------------------------
+
+def text_key(value: str | None) -> str:
+    return re.sub(r"[^а-яa-z0-9]", "", (value or "").lower().replace("ё", "е"))
+
+
+def load_subjects(path: Path = Path(__file__).with_name("subjects.txt")) -> dict[str, str]:
+    if not path.exists():
+        print(f"ВНИМАНИЕ: нет файла {path.name}, названия дисциплин не выравниваются")
+        return {}
+    names = (line.strip() for line in path.read_text(encoding="utf-8").splitlines())
+    return {text_key(n): n for n in names if n and not n.startswith("#")}
+
+
+SUBJECTS = load_subjects()
+UNKNOWN_SUBJECTS: set[str] = set()
+CURRENT_SOURCE = ""
+PROVENANCE: dict[tuple[str, str, str], list[str]] = {}
+
+TEACHER_RE = re.compile(
+    r"(?:(?P<degree>Д-р|Канд\.)(?P<field>[а-яё/]+\.)наук"
+    r"|(?P<post>Ст\.преподаватель|Преподаватель|Доцент|Профессор))"
+    r"[,.]*(?P<surname>[А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)?)"
+    r"(?P<i1>[А-ЯЁ])\.(?:(?P<i2>[А-ЯЁ])\.?)?"
+)
+
+
+def canonical_subject(subject: str) -> str:
+    subject = re.sub(r"(?<=[а-яё])- (?=[а-яё])", "-", subject).strip(" ,;:")
+    key = text_key(subject)
+    if key in SUBJECTS:
+        return SUBJECTS[key]
+    if key:
+        UNKNOWN_SUBJECTS.add(subject)
+    return subject
+
+
+def canonical_teacher(teacher: str) -> str:
+    """'К а нд. п е д. наук Забиху ллин Ф.З.' -> 'Канд.пед.наук Забихуллин Ф.З.'"""
+    compact = re.sub(r"\s+", "", teacher or "")
+    matches = list(TEACHER_RE.finditer(compact))
+    # Если хоть что-то не распознано, оставляем исходный текст, чтобы ничего не потерять
+    if not matches or TEACHER_RE.sub("", compact).strip(".,;/"):
+        return teacher.strip()
+    result = []
+    for m in matches:
+        gap = " " if m["degree"] == "Д-р" else ""
+        title = f"{m['degree']}{gap}{m['field']}наук" if m["degree"] else m["post"]
+        initials = f"{m['i1']}." + (f"{m['i2']}." if m["i2"] else "")
+        result.append(f"{title} {m['surname']} {initials}")
+    return ", ".join(result)
+
+
+def split_rooms(value: str | None) -> list[str]:
+    return [r.strip() for r in re.split(r"\s+/\s+", value or "") if r.strip()]
 
 
 def fix_spaced_letters(text: str) -> str:
@@ -219,6 +282,10 @@ def fix_spaced_letters(text: str) -> str:
 def clean_room(raw_room: str | None) -> str:
     if not raw_room:
         return ""
+    # Две подгруппы в одной ячейке: '413\n209' не должно склеиваться в '413209'
+    numbers = re.findall(r"(?<!\d)\d{3}(?:[ \t]?[ЦцA-Za-zА-Яа-яЁё](?![A-Za-zА-Яа-яЁё]))?(?!\d)", raw_room)
+    if len(numbers) > 1:
+        return " / ".join(re.sub(r"\s+", "", n) for n in numbers)
     return re.sub(r"\s+", "", raw_room).strip(".,;:")
 
 
@@ -486,14 +553,18 @@ def parse_lesson_cell(raw_text: str | None, extract_inline_room: bool = False) -
     full_text = " ".join(lines).strip()
 
     # 1. Многословные типы занятий ('зачет с оценкой', 'диф. зачет', 'защита курсовых работ')
+    def spaced(word: str) -> str:
+        return r"\s*".join("[её]" if ch == "е" else ch for ch in word)
+
     m_multi = re.search(
-        r"(?<![А-Яа-яЁё])(зач[её]т\s+с\s+оценкой|диф\.?\s*зач[её]т?|защита\s+курсовых\s+работ|защита\s+кр)(?![А-Яа-яЁё])",
+        rf"(?<![А-Яа-яЁё])({spaced('зачетсоценкой')}|{spaced('диф')}\s*\.?\s*{spaced('зач')}(?:\s*[её]\s*т)?"
+        rf"|{spaced('защитакурсовыхработ')}|{spaced('защитакр')})(?![А-Яа-яЁё])",
         full_text,
         flags=re.IGNORECASE,
     )
     if m_multi:
         subject = full_text[: m_multi.start()].strip(" ,-:")
-        matched_low = m_multi.group(1).lower()
+        matched_low = re.sub(r"\s+", "", m_multi.group(1).lower())
         lesson_type = "ДИФ.ЗАЧ" if ("оценк" in matched_low or "диф" in matched_low) else "КР"
         teacher = full_text[m_multi.end() :].lstrip(" ,.-:").rstrip()
     else:
@@ -573,40 +644,67 @@ def add_lesson(schedule: dict, group_name: str, date_str: str, lesson: dict) -> 
         iso_date = date_str
         weekday = ""
 
+    lesson["subject"] = canonical_subject(lesson.get("subject", ""))
+    lesson["teacher"] = canonical_teacher(lesson.get("teacher", ""))
+    lesson["room"] = " / ".join(split_rooms(lesson.get("room")))
+
     group_data = schedule.setdefault(group_name, {})
     day_data = group_data.setdefault(iso_date, {"date": date_str, "weekday": weekday, "lessons": []})
 
-    def norm(val: str | None) -> str:
-        return re.sub(r"\s+", "", (val or "")).lower()
-
-    new_key = (
-        norm(lesson.get("time")),
-        norm(lesson.get("subject")),
-        norm(lesson.get("teacher")),
+    PROVENANCE.setdefault((group_name, iso_date, lesson.get("time", "")), []).append(
+        f"{CURRENT_SOURCE}: {lesson['subject']} | {lesson.get('type', '')} | ауд. {lesson['room'] or '-'}"
     )
 
     for existing in day_data["lessons"]:
-        existing_key = (
-            norm(existing.get("time")),
-            norm(existing.get("subject")),
-            norm(existing.get("teacher")),
+        same = (
+            existing.get("time") == lesson.get("time")
+            and text_key(existing.get("subject")) == text_key(lesson["subject"])
+            and text_key(existing.get("teacher")) == text_key(lesson["teacher"])
         )
-        if existing_key == new_key:
-            # Дозаполняем тип занятия, если в первой записи его не было
-            if not existing.get("type") and lesson.get("type"):
-                existing["type"] = lesson["type"]
-
-            # Объединяем аудитории без дублей (например, "413 / 209")
-            new_room = (lesson.get("room") or "").strip()
-            if new_room:
-                existing_rooms = [r.strip() for r in (existing.get("room") or "").split("/") if r.strip()]
-                if new_room not in existing_rooms:
-                    existing_rooms.append(new_room)
-                    existing["room"] = " / ".join(existing_rooms)
-            return 0
+        # Разные непустые типы (ЛК и ПЗ) — это разные занятия
+        types_ok = not existing.get("type") or not lesson.get("type") or existing["type"] == lesson["type"]
+        if not (same and types_ok):
+            continue
+        existing["type"] = existing.get("type") or lesson.get("type", "")
+        rooms = split_rooms(existing.get("room"))
+        rooms += [r for r in split_rooms(lesson["room"]) if r not in rooms]
+        existing["room"] = " / ".join(sorted(rooms))
+        return 0
 
     day_data["lessons"].append(lesson)
     return 1
+
+
+def resolve_grid(table_obj, table):
+    """
+    Разворачивает объединённые ячейки: в каждой позиции сетки лежит текст той ячейки,
+    которая реально накрывает эту точку (иначе pdfplumber отдаёт None и пара теряется).
+    """
+    texts = {}
+    for row_obj, row in zip(table_obj.rows, table):
+        for bbox, text in zip(row_obj.cells, row):
+            if bbox:
+                texts[bbox] = text
+
+    n_cols = max(len(r.cells) for r in table_obj.rows)
+    col_x = [min(r.cells[i][0] for r in table_obj.rows if i < len(r.cells) and r.cells[i]) for i in range(n_cols)]
+    col_edges = col_x + [table_obj.bbox[2]]
+    centers = [(col_edges[i] + col_edges[i + 1]) / 2.0 for i in range(n_cols)]
+    tops = [r.bbox[1] for r in table_obj.rows] + [table_obj.bbox[3]]
+
+    grid, boxes, row_boxes = [], [], []
+    for r in range(len(table_obj.rows)):
+        y = (tops[r] + tops[r + 1]) / 2.0
+        line = [
+            next((b for b in texts if b[0] <= x <= b[2] and b[1] <= y <= b[3]), None)
+            for x in centers
+        ]
+        boxes.append(line)
+        grid.append([texts.get(b) if b else None for b in line])
+        row_boxes.append((table_obj.bbox[0], tops[r], table_obj.bbox[2], tops[r + 1]))
+
+    return SimpleNamespace(text=grid, boxes=boxes, row_boxes=row_boxes, centers=centers)
+
 
 def safe_extract_table(tbl_obj: pdfplumber.table.Table) -> list[list[str | None]]:
     try:
@@ -620,6 +718,7 @@ def parse_horizontal_table(
     header_idx: int,
     schedule: dict,
     ref_date: date | None = None,
+    data_rows: list[list[str | None]] | None = None,
 ) -> int:
     added = 0
     header = table[header_idx]
@@ -641,7 +740,7 @@ def parse_horizontal_table(
         return 0
 
     current_date: str | None = None
-    for row in table[header_idx + 1 :]:
+    for row in (data_rows or table)[header_idx + 1 :]:
         if date_col < len(row):
             found = parse_date_from_text(row[date_col], ref_date)
             if found:
@@ -703,7 +802,7 @@ def parse_vertical_table(
             day_col = col_idx
         elif "пара" in cell_low or "время" in cell_low:
             time_col = col_idx
-        elif cell and col_idx > time_col:
+        elif cell and col_idx > time_col and not text_key(cell).startswith(("ауд", "каб")):
             room_col = None
             if col_idx + 1 < len(header) and not (header[col_idx + 1] or "").strip():
                 room_col = col_idx + 1
@@ -737,15 +836,21 @@ def parse_vertical_table(
                 return d_str
         return None
 
+    grid = resolve_grid(table_obj, table)
+
     # 2. Фильтруем валидные строки с парами (отбрасываем повторные шапки вроде 'Пара' / 'ОГБ-21-3')
-    valid_entries: list[tuple[list[str | None], pdfplumber.table.Row, str, tuple[int, int]]] = []
-    for raw_row, row_obj in zip(table[header_idx + 1 :], table_obj.rows[header_idx + 1 :]):
+    valid_entries: list[tuple] = []
+    for r in range(header_idx + 1, len(table)):
+        raw_row = grid.text[r]
         if time_col >= len(raw_row):
             continue
         time_str = normalize_time(raw_row[time_col])
         if not is_valid_time_slot(time_str):
             continue
-        valid_entries.append((raw_row, row_obj, time_str, time_sort_key(time_str)))
+        row_info = SimpleNamespace(
+            bbox=grid.row_boxes[r], boxes=grid.boxes[r], time_box=grid.boxes[r][time_col]
+        )
+        valid_entries.append((raw_row, row_info, time_str, time_sort_key(time_str)))
 
     if not valid_entries:
         return 0
@@ -764,7 +869,8 @@ def parse_vertical_table(
             prev_mid_y = (prev_row_obj.bbox[1] + prev_row_obj.bbox[3]) / 2.0
             prev_merged = find_merged_date(prev_mid_y)
 
-            time_reset = t_key <= prev_t_key
+            # Две строки подгрупп с общей (объединённой) ячейкой времени — это один слот, а не новый день
+            time_reset = t_key <= prev_t_key and row_obj.time_box != prev_row_obj.time_box
             merged_changed = (cur_merged is not None) and (prev_merged is not None) and (cur_merged != prev_merged)
             if time_reset or merged_changed:
                 blocks.append([idx])
@@ -828,7 +934,7 @@ def parse_vertical_table(
             if not d_str:
                 continue
 
-            row, _, time_str, t_key = valid_entries[idx]
+            row, row_info, time_str, t_key = valid_entries[idx]
             last_date = d_str
             last_time = t_key
 
@@ -840,6 +946,14 @@ def parse_vertical_table(
                     continue
                 if fix_spaced_letters(re.sub(r"\s+", " ", raw_subj).strip()) == group_name:
                     continue
+
+                # Потоковая лекция: ячейка тянется на несколько групп, аудитория — после последней из них
+                cell_box = row_info.boxes[subj_col]
+                covered = [g for g in groups_cols if cell_box and cell_box[0] <= grid.centers[g[1]] <= cell_box[2]]
+                if covered:
+                    room_col = covered[-1][2]
+                if room_col is not None and cell_box and grid.centers[room_col] <= cell_box[2]:
+                    room_col = None
 
                 lesson, inline_room = parse_lesson_cell(raw_subj, extract_inline_room=(room_col is None))
                 if not lesson:
@@ -865,6 +979,8 @@ def parse_pdf(pdf_bytes: bytes, source_url: str, schedule: dict, ref_date: date 
     carry_state: dict = {"date": None, "time": None}
     with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
         for page in pdf.pages:
+            global CURRENT_SOURCE
+            CURRENT_SOURCE = f"{unquote(source_url.split('/')[-1])}, стр. {page.page_number}"
             table_objs = page.find_tables()
             for tbl_obj in table_objs:
                 table = safe_extract_table(tbl_obj)
@@ -874,21 +990,24 @@ def parse_pdf(pdf_bytes: bytes, source_url: str, schedule: dict, ref_date: date 
                 header_idx = None
                 is_horizontal = False
                 for i, row in enumerate(table[:5]):
-                    row_joined = " ".join((c or "").lower() for c in row)
-                    if "группа" in row_joined and ("дата" in row_joined or "день" in row_joined):
-                        header_idx = i
-                        is_horizontal = True
+                    # Только короткие ячейки: заголовок вроде '...дневной формы' не должен считаться шапкой
+                    keys = [k for k in (text_key(c) for c in row) if 0 < len(k) <= 15]
+                    has = lambda *words: any(w in k for k in keys for w in words)
+                    if has("группа") and has("дата", "день"):
+                        header_idx, is_horizontal = i, True
                         break
-                    if "пара" in row_joined or "дн" in row_joined or "время" in row_joined:
+                    if has("пара", "время", "дата", "день") or any(k.startswith("дн") for k in keys):
                         header_idx = i
-                        is_horizontal = False
                         break
 
                 if header_idx is None:
                     continue
 
                 if is_horizontal:
-                    added += parse_horizontal_table(table, header_idx, schedule, ref_date=ref_date)
+                    added += parse_horizontal_table(
+                        table, header_idx, schedule, ref_date=ref_date,
+                        data_rows=resolve_grid(tbl_obj, table).text,
+                    )
                 else:
                     added += parse_vertical_table(
                         page,
@@ -905,9 +1024,12 @@ def parse_pdf(pdf_bytes: bytes, source_url: str, schedule: dict, ref_date: date 
 def main():
     argp = argparse.ArgumentParser(description="Парсер расписания БАГСУ")
     argp.add_argument("--output", default="schedule.json", help="Путь к выходному JSON")
+    argp.add_argument("--pdf", nargs="+", help="Разобрать локальные PDF вместо скачивания с сайта")
+    argp.add_argument("--allow-partial", action="store_true", help="Записать JSON, даже если часть PDF не загрузилась")
     args = argp.parse_args()
 
-    pdf_links = collect_pdf_links()
+    errors: list[str] = []
+    pdf_links = args.pdf or collect_pdf_links(errors)
     if not pdf_links:
         raise SystemExit("Не найдено ни одного PDF — оставляем старый schedule.json без изменений.")
 
@@ -916,14 +1038,25 @@ def main():
         filename = unquote(url.split("/")[-1].split("?")[0])
         print(f"[{i}/{len(pdf_links)}] Разбираю: {filename}", end=" ... ", flush=True)
         try:
-            resp = fetch(url, timeout=30)
-            count = parse_pdf(resp.content, url, schedule)
+            content = Path(url).read_bytes() if args.pdf else fetch(url, timeout=30).content
+            count = parse_pdf(content, url, schedule)
             print(f"+{count} пар")
         except Exception as e:
+            errors.append(f"{filename}: {e}")
             print(f"ОШИБКА: {e}")
 
     if not schedule:
         raise SystemExit("Не удалось разобрать ни одной группы — отменяем перезапись schedule.json.")
+
+    if errors and not args.allow_partial:
+        raise SystemExit("Часть расписаний не загрузилась, schedule.json не меняем:\n  " + "\n  ".join(errors))
+
+    print("\nСлоты, куда попало несколько записей (проверьте по PDF):")
+    for (group, iso_date, slot), records in sorted(PROVENANCE.items()):
+        if len(set(records)) > 1:
+            print(f"  {group} {iso_date} {slot}\n    " + "\n    ".join(records))
+    if UNKNOWN_SUBJECTS:
+        print("\nНет в subjects.txt (добавьте в правильном написании):\n  " + "\n  ".join(sorted(UNKNOWN_SUBJECTS)))
 
     sorted_schedule = {}
     for group in sorted(schedule.keys()):
