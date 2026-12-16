@@ -657,20 +657,28 @@ def add_lesson(schedule: dict, group_name: str, date_str: str, lesson: dict) -> 
         f"{CURRENT_SOURCE}: {lesson['subject']} | {lesson.get('type', '')} | ауд. {lesson['room'] or '-'}"
     )
 
+   current_pdf = CURRENT_SOURCE.split(", стр.")[0]
+    lesson["_pdf"] = current_pdf
+
     for existing in day_data["lessons"]:
         same = (
             existing.get("time") == lesson.get("time")
             and text_key(existing.get("subject")) == text_key(lesson["subject"])
             and text_key(existing.get("teacher")) == text_key(lesson["teacher"])
         )
-        # Разные непустые типы (ЛК и ПЗ) — это разные занятия
         types_ok = not existing.get("type") or not lesson.get("type") or existing["type"] == lesson["type"]
         if not (same and types_ok):
             continue
         existing["type"] = existing.get("type") or lesson.get("type", "")
-        rooms = split_rooms(existing.get("room"))
-        rooms += [r for r in split_rooms(lesson["room"]) if r not in rooms]
-        existing["room"] = " / ".join(sorted(rooms))
+        if existing.get("_pdf") == current_pdf:
+            # Внутри одного PDF — это подгруппы, склеиваем аудитории
+            rooms = split_rooms(existing.get("room"))
+            rooms += [r for r in split_rooms(lesson["room"]) if r not in rooms]
+            existing["room"] = " / ".join(sorted(rooms))
+        elif lesson["room"]:
+            # Пришла более свежая версия PDF — перезаписываем аудиторию
+            existing["room"] = lesson["room"]
+            existing["_pdf"] = current_pdf
         return 0
 
     day_data["lessons"].append(lesson)
