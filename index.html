@@ -162,106 +162,142 @@ gap: 10px;
   <div class="lessons" id="lessons"></div>
 
   <script>
-    const tg = window.Telegram?.WebApp;
+    var tg = window.Telegram && window.Telegram.WebApp;
     if (tg) {
       tg.ready();
       tg.expand();
-      if (tg.colorScheme === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
-      tg.onEvent('themeChanged', () => {
+      if (tg.colorScheme === 'dark') {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      }
+      tg.onEvent('themeChanged', function() {
         document.documentElement.setAttribute('data-theme', tg.colorScheme === 'dark' ? 'dark' : 'light');
       });
-    } else if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
+    } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
       document.documentElement.setAttribute('data-theme', 'dark');
     }
 
-    let data = null;
-    let selectedGroup = localStorage.getItem('bagsu_group') || '';
-    let selectedDate = '';
+    var data = null;
+    var selectedGroup = '';
+    try {
+      selectedGroup = localStorage.getItem('bagsu_group') || '';
+    } catch (e) {}
+    var selectedDate = '';
 
     function badgeClass(type) {
-      const t = (type || '').toUpperCase();
+      var t = (type || '').toUpperCase();
       if (t === 'ЛК') return 'badge-lk';
-      if (['ПЗ', 'ЛАБ', 'СЕМ'].includes(t)) return 'badge-pz';
-      if (['ЭКЗ', 'ЭКЗАМЕН', 'ЗАЧ', 'ЗАЧЕТ', 'ДИФ.ЗАЧ', 'КОНС'].includes(t)) return 'badge-ex';
+      if (t === 'ПЗ'  t === 'ЛАБ'  t === 'СЕМ') return 'badge-pz';
+      if (t === 'ЭКЗ'  t === 'ЭКЗАМЕН'  t === 'ЗАЧ'  t === 'ЗАЧЕТ'  t === 'ДИФ.ЗАЧ' || t === 'КОНС') return 'badge-ex';
       return 'badge-other';
     }
 
-    async function loadSchedule() {
+    function loadSchedule() {
       document.getElementById('updated').textContent = 'Обновляем...';
-      try {
-        const res = await fetch('./schedule.json?t=' + Date.now());
-        data = await res.json();
-        document.getElementById('updated').textContent = 'Обновлено: ' + (data.updated_at || '—');
-        renderGroups();
-      } catch (e) {
-        document.getElementById('updated').textContent = 'Ошибка загрузки';
-        document.getElementById('lessons').innerHTML = '<div class="empty">Не удалось загрузить schedule.json</div>';
-      }
+      fetch('./schedule.json?t=' + Date.now())
+        .then(function(res) {
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          return res.json();
+        })
+        .then(function(json) {
+          data = json;
+          document.getElementById('updated').textContent = 'Обновлено: ' + (data.updated_at || '—');
+          renderGroups();
+        })
+        .catch(function(err) {
+          document.getElementById('updated').textContent = 'Ошибка загрузки';
+          document.getElementById('lessons').innerHTML = '<div class="empty">Не удалось загрузить schedule.json (' + err.message + ')</div>';
+        });
     }
 
     function renderGroups() {
-      const select = document.getElementById('groupSelect');
-      const groups = data.groups_list ? data.groups_list : Object.keys(data.groups ? data.groups : {});
-      select.innerHTML = groups.map(function(g) {
-        return '<option value="' + g + '">' + g + '</option>';
-      }).join('');
-      if (!groups.includes(selectedGroup)) {
-        selectedGroup = groups[0] || '';
+      var select = document.getElementById('groupSelect');
+      var groups = data.groups_list ? data.groups_list : Object.keys(data.groups ? data.groups : {});
+      var html = '';
+      for (var i = 0; i < groups.length; i++) {
+        html += '<option value="' + groups[i] + '">' + groups[i] + '</option>';
+      }
+      select.innerHTML = html;
+      if (groups.indexOf(selectedGroup) === -1) {
+        selectedGroup = groups.length ? groups[0] : '';
       }
       select.value = selectedGroup;
       renderDays();
     }
 
     function renderDays() {
-      const daysBar = document.getElementById('daysBar');
-      const groupDays = data.groups?.[selectedGroup] || {};
-      const isoDates = Object.keys(groupDays).sort();
+      var daysBar = document.getElementById('daysBar');
+      var groupDays = (data.groups && data.groups[selectedGroup]) ? data.groups[selectedGroup] : {};
+      var isoDates = Object.keys(groupDays).sort();
       if (!isoDates.length) {
         daysBar.innerHTML = '';
         document.getElementById('lessons').innerHTML = '<div class="empty">Для этой группы пар пока нет</div>';
         return;
       }
-      const todayIso = new Date().toISOString().slice(0, 10);
-      if (!isoDates.includes(selectedDate)) {
-        selectedDate = isoDates.find(d => d >= todayIso) || isoDates[0];
+      var todayIso = new Date().toISOString().slice(0, 10);
+      if (isoDates.indexOf(selectedDate) === -1) {
+        var found = '';
+        for (var i = 0; i < isoDates.length; i++) {
+if (isoDates[i] >= todayIso) {
+            found = isoDates[i];
+            break;
+          }
+        }
+        selectedDate = found || isoDates[0];
       }
-      daysBar.innerHTML = isoDates.map(iso => {
-        const d = groupDays[iso];
-        const active = iso === selectedDate ? 'active' : '';
-        return <div class="day-chip ${active}" data-iso="${iso}">
-          <div class="day-wd">${d.weekday || ''}</div>
-          <div class="day-dt">${(d.date || iso).slice(0, 5)}</div>
-        </div>;
-      }).join('');
-      daysBar.querySelectorAll('.day-chip').forEach(el => {
-        el.onclick = () => { selectedDate = el.dataset.iso; renderDays(); };
-      });
-      renderLessons(groupDays[selectedDate]?.lessons || []);
+      var html = '';
+      for (var j = 0; j < isoDates.length; j++) {
+        var iso = isoDates[j];
+        var d = groupDays[iso];
+        var active = (iso === selectedDate) ? ' active' : '';
+        var wd = d.weekday || '';
+        var dt = (d.date || iso).slice(0, 5);
+        html += '<div class="day-chip' + active + '" data-iso="' + iso + '">'
+          + '<div class="day-wd">' + wd + '</div>'
+          + '<div class="day-dt">' + dt + '</div>'
+          + '</div>';
+      }
+      daysBar.innerHTML = html;
+      var chips = daysBar.querySelectorAll('.day-chip');
+      for (var k = 0; k < chips.length; k++) {
+        chips[k].onclick = function() {
+          selectedDate = this.getAttribute('data-iso');
+          renderDays();
+        };
+      }
+      renderLessons((groupDays[selectedDate] && groupDays[selectedDate].lessons) ? groupDays[selectedDate].lessons : []);
     }
-function renderLessons(lessons) {
-      const box = document.getElementById('lessons');
+
+    function renderLessons(lessons) {
+      var box = document.getElementById('lessons');
       if (!lessons.length) {
         box.innerHTML = '<div class="empty">В этот день пар нет</div>';
         return;
       }
-      box.innerHTML = lessons.map(l => 
-        <div class="card">
-          <div class="card-top">
-            <span class="time">${l.time || ''}</span>
-            ${l.type ? <span class="badge ${badgeClass(l.type)}">${l.type}</span> : ''}
-          </div>
-          <div class="subject">${l.subject || ''}</div>
-          <div class="meta">
-            <span>${l.teacher || ''}</span>
-            ${l.room ? <span class="room">ауд. ${l.room}</span> : ''}
-          </div>
-        </div>
-      ).join('');
+      var html = '';
+      for (var i = 0; i < lessons.length; i++) {
+        var l = lessons[i];
+        var badge = l.type ? '<span class="badge ' + badgeClass(l.type) + '">' + l.type + '</span>' : '';
+        var room = l.room ? '<span class="room">ауд. ' + l.room + '</span>' : '';
+        html += '<div class="card">'
+          + '<div class="card-top">'
+          + '<span class="time">' + (l.time || '') + '</span>'
+          + badge
+          + '</div>'
+          + '<div class="subject">' + (l.subject || '') + '</div>'
+          + '<div class="meta">'
+          + '<span>' + (l.teacher || '') + '</span>'
+          + room
+          + '</div>'
+          + '</div>';
+      }
+      box.innerHTML = html;
     }
 
-    document.getElementById('groupSelect').onchange = (e) => {
+    document.getElementById('groupSelect').onchange = function(e) {
       selectedGroup = e.target.value;
-      localStorage.setItem('bagsu_group', selectedGroup);
+      try {
+        localStorage.setItem('bagsu_group', selectedGroup);
+      } catch (err) {}
       selectedDate = '';
       renderDays();
     };
