@@ -337,6 +337,17 @@
         return;
       }
       var html = '';
+
+      // Если первая пара начинается позже 08:30 (но не позже 14:10), показываем окно с утра
+      var firstT = parseTimeRange(lessons[0].time);
+      if (firstT && firstT.start >= 600 && firstT.start <= 850) {
+        var morningDiff = firstT.start - 510;
+        html += '<div class="window-row">'
+          + '<span>☕️ Окно • ' + formatDuration(morningDiff) + '</span>'
+          + '<span>08:30–' + firstT.startStr + '</span>'
+          + '</div>';
+      }
+
       for (var i = 0; i < lessons.length; i++) {
         var l = lessons[i];
         var badge = l.type ? '<span class="badge ' + badgeClass(l.type) + '">' + l.type + '</span>' : '';
@@ -355,7 +366,8 @@
           + room
           + '</div>'
           + '</div>';
-if (i < lessons.length - 1) {
+
+        if (i < lessons.length - 1) {
           var curT = parseTimeRange(l.time);
           var nextT = parseTimeRange(lessons[i + 1].time);
           if (curT && nextT && nextT.start > curT.end) {
@@ -363,7 +375,7 @@ if (i < lessons.length - 1) {
             var rangeStr = curT.endStr + '–' + nextT.startStr;
             if (diff >= 90) {
               html += '<div class="window-row">'
-                + '<span>☕ Окно • ' + formatDuration(diff) + '</span>'
+                + '<span>☕️ Окно • ' + formatDuration(diff) + '</span>'
                 + '<span>' + rangeStr + '</span>'
                 + '</div>';
             } else {
