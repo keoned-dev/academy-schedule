@@ -201,9 +201,13 @@ gap: 10px;
 
     function renderGroups() {
       const select = document.getElementById('groupSelect');
-      const groups = data.groups_list  Object.keys(data.groups  {});
-const groups = data.groups_list  Object.keys(data.groups  {});
-select.innerHTML = groups.map(g => <option value="${g}">${g}</option>).join('');
+      const groups = data.groups_list ? data.groups_list : Object.keys(data.groups ? data.groups : {});
+      select.innerHTML = groups.map(function(g) {
+        return '<option value="' + g + '">' + g + '</option>';
+      }).join('');
+      if (!groups.includes(selectedGroup)) {
+        selectedGroup = groups[0] || '';
+      }
       select.value = selectedGroup;
       renderDays();
     }
