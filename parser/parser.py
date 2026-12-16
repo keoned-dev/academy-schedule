@@ -1074,6 +1074,8 @@ def main():
         for iso_date in sorted(schedule[group].keys()):
             day_info = schedule[group][iso_date]
             day_info["lessons"].sort(key=lambda x: time_sort_key(x.get("time", "")))
+            for l in day_info["lessons"]:
+                l.pop("_pdf", None)
             sorted_days[iso_date] = day_info
         sorted_schedule[group] = sorted_days
 
