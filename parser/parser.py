@@ -657,7 +657,7 @@ def add_lesson(schedule: dict, group_name: str, date_str: str, lesson: dict) -> 
         f"{CURRENT_SOURCE}: {lesson['subject']} | {lesson.get('type', '')} | ауд. {lesson['room'] or '-'}"
     )
 
-   current_pdf = CURRENT_SOURCE.split(", стр.")[0]
+    current_pdf = CURRENT_SOURCE.split(", стр.")[0]
     lesson["_pdf"] = current_pdf
 
     for existing in day_data["lessons"]:
