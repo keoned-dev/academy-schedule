@@ -112,7 +112,9 @@ def get_content_root(soup: BeautifulSoup) -> BeautifulSoup:
             return node
     return soup
 
-
+def pdf_version(url: str) -> int:
+    m = re.search(r"[?&]v=(\d+)", url)
+    return int(m.group(1)) if m else 0
 def collect_pdf_links(errors: list[str]) -> list[str]:
     print(f"Читаю главную страницу: {BASE_URL}")
     soup = BeautifulSoup(fetch(BASE_URL).text, "html.parser")
@@ -133,8 +135,7 @@ def collect_pdf_links(errors: list[str]) -> list[str]:
 
     print(f"Найдено кнопок (POST-форм) расписания: {len(forms)}")
 
-    pdf_urls: list[str] = []
-    seen_pdfs: set[str] = set()
+   seen_pdfs: dict[str, str] = {}
 
     for idx, (label, action_url, payload) in enumerate(forms, 1):
         try:
@@ -149,10 +150,10 @@ def collect_pdf_links(errors: list[str]) -> list[str]:
                     continue
                 full_url = urljoin(action_url, href).replace(" ", "%20")
                 base_pdf_key = full_url.split("?")[0]
-                if base_pdf_key not in seen_pdfs:
-                    seen_pdfs.add(base_pdf_key)
-                    pdf_urls.append(full_url)
-                    found_here += 1
+                if base_pdf_key not in seen_pdfs or pdf_version(full_url) > pdf_version(seen_pdfs[base_pdf_key]):
+                    if base_pdf_key not in seen_pdfs:
+                        found_here += 1
+                    seen_pdfs[base_pdf_key] = full_url
 
             print(
                 f"  [{idx}/{len(forms)}] {label} "
@@ -162,6 +163,7 @@ def collect_pdf_links(errors: list[str]) -> list[str]:
             errors.append(f"форма {label}: {e}")
             print(f"  [{idx}/{len(forms)}] Ошибка при запросе формы ({payload}): {e}")
 
+    pdf_urls = sorted(seen_pdfs.values(), key=pdf_version)
     print(f"Всего найдено уникальных PDF-файлов: {len(pdf_urls)}")
     return pdf_urls
 
