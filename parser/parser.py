@@ -984,8 +984,8 @@ def parse_vertical_table(
     return added
 
 def parse_pdf_with_gemini(pdf_bytes: bytes, source_url: str, schedule: dict) -> int:
-    import os, io, re, base64, json
-    from PIL import Image, ImageDraw
+    import os, re, base64, json
+    from datetime import datetime
 
     api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
@@ -993,65 +993,150 @@ def parse_pdf_with_gemini(pdf_bytes: bytes, source_url: str, schedule: dict) -> 
         return 0
 
     global CURRENT_SOURCE
-    CURRENT_SOURCE = f"{unquote(source_url.split('/')[-1])} OCR"
+    fname = unquote(source_url.split("/")[-1])
+    CURRENT_SOURCE = f"{fname} OCR"
 
-    # 1. Рендерим PDF в картинки и делим каждую страницу на 2 половины по колонкам
-    crops_b64 = []
-    try:
-        with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
-            for page in pdf.pages:
-                img = page.to_image(resolution=200).original.convert("RGB")
-                w, h = img.size
+    b64_pdf = base64.b64encode(pdf_bytes).decode("ascii")
+    known_groups = set(schedule.keys())
+    lat_to_cyr = str.maketrans("ABEKMHOPCTXabekmhopctx", "АВЕКМНОРСТХавекмнорстх")
 
-                # Левая половина: даты + время + левые группы
-                left_crop = img.crop((0, 0, int(w * 0.62), h))
+    def normalize_group(g: str) -> str:
+        g = re.sub(r"\s+", "", g.strip()).translate(lat_to_cyr).upper()
+        g = re.sub(r"^ОЗБ-", "ОЭБ-", g)
+        if g not in known_groups:
+            for kg in known_groups:
+                if len(kg) == len(g) and sum(a != b for a, b in zip(kg, g)) == 1:
+                    if re.sub(r"\D", "", kg) == re.sub(r"\D", "", g):
+                        return kg
+        return g
 
-                # Правая половина: приклеиваем даты + время через красную линию к правым группам
-                time_w = int(w * 0.17)
-                right_x = int(w * 0.52)
-                time_part = img.crop((0, 0, time_w, h))
-                right_part = img.crop((right_x, 0, w, h))
+    def normalize_date(d: str) -> str:
+        d = d.strip().replace("/", ".").replace("-", ".")
+        m = re.match(r"^(\d{4})\.(\d{1,2})\.(\d{1,2})$", d)
+        if m:
+            return f"{int(m.group(3)):02d}.{int(m.group(2)):02d}.{m.group(1)}"
+        m = re.match(r"^(\d{1,2})\.(\d{1,2})\.(\d{2,4})$", d)
+        if m:
+            yr = m.group(3)
+            if len(yr) == 2:
+                yr = "20" + yr
+            return f"{int(m.group(1)):02d}.{int(m.group(2)):02d}.{yr}"
+        return d
 
-                right_crop = Image.new("RGB", (time_w + 6 + right_part.width, h), (255, 255, 255))
-                right_crop.paste(time_part, (0, 0))
-                ImageDraw.Draw(right_crop).rectangle([time_w, 0, time_w + 5, h], fill=(220, 40, 40))
-                right_crop.paste(right_part, (time_w + 6, 0))
+    def normalize_time(t: str) -> str:
+        t = re.sub(r"\s+", "", t.strip()).replace(".", ":")
+        m = re.match(r"^(\d{1,2}):(\d{2})[-–—](\d{1,2}):(\d{2})$", t)
+        if m:
+            return f"{int(m.group(1)):02d}:{m.group(2)}-{int(m.group(3)):02d}:{m.group(4)}"
+        return t
 
-                for crop in (left_crop, right_crop):
-                    buf = io.BytesIO()
-                    crop.save(buf, format="JPEG", quality=92)
-                    crops_b64.append(base64.b64encode(buf.getvalue()).decode("ascii"))
-    except Exception as e:
-        print(f"(ошибка рендера PDF: {e})", end=" ")
-        return 0
+    def clean_items(raw_items) -> list:
+        if isinstance(raw_items, dict):
+            for v in raw_items.values():
+                if isinstance(v, list):
+                    raw_items = v
+                    break
+        if not isinstance(raw_items, list):
+            return []
 
-    prompt = (
-        "Перед тобой фрагмент таблицы расписания университета.\n"
-        "Если есть вертикальная красная линия, слева от неё приклеены дата и время для тех же строк справа.\n"
-        "Извлеки ВСЕ пары в JSON-массив объектов с полями:\n"
-        "group (например 'ОЮБ-11-1'), date ('ГГГГ-ММ-ДД', например '2026-12-21'), "
-        "time ('08.30-10.00'), subject (название дисциплины), "
-        "type ('ЛК', 'ПЗ', 'ЛАБ', 'ЗАЧЕТ', 'ЭКЗАМЕН', 'КОНС' или ''), "
-        "teacher (преподаватель), room (аудитория или 'Спортзал' / 'ДОТ').\n\n"
-        "СТРОГИЕ ПРАВИЛА:\n"
-        "1) Бери ТОЛЬКО группы, чьи колонки (название в шапке + пары + аудитория) видны ЦЕЛИКОМ. "
-        "Обрезанные по краям или у красной линии куски соседних групп полностью игнорируй.\n"
-        "2) Строго держи границы строк времени и колонок групп. Если ячейка пустая — пропускай, "
-        "НЕ переноси пару из соседней группы или соседнего времени.\n"
-        "3) Если тип занятия напечатан как '113' или '13' — пиши 'ПЗ'. 'Спортз ал' исправляй на 'Спортзал'."
-    )
+        cleaned = []
+        seen = set()
+        for it in raw_items:
+            if not isinstance(it, dict):
+                continue
+            group = normalize_group(str(it.get("group", "")))
+            date_str = normalize_date(str(it.get("date", "")))
+            time_str = normalize_time(str(it.get("time", "")))
+            subject = re.sub(r"\s+", " ", str(it.get("subject", ""))).strip()
+            if not (group and date_str and time_str and subject):
+                continue
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
-    count = 0
-    seen = set()
+            ltype = str(it.get("type", "")).strip().upper()
+            if ltype in ("113", "13", "ПЗ.", "П/З"):
+                ltype = "ПЗ"
+            elif ltype in ("ЛК.", "ЛЕК"):
+                ltype = "ЛК"
 
-    # 2. Прогоняем каждую половину через Gemini с thinkingConfig
-    for idx, b64_img in enumerate(crops_b64, 1):
+            teacher = re.sub(r"\s+", " ", str(it.get("teacher", ""))).strip()
+            room = re.sub(r"\s+", " ", str(it.get("room", ""))).strip()
+            room = re.sub(r"(?i)спортз\s*ал|спортз\b", "Спортзал", room)
+
+            key = (group, date_str, time_str, subject.lower(), room.lower())
+            if key in seen:
+                continue
+            seen.add(key)
+
+            cleaned.append({
+                "group": group,
+                "date": date_str,
+                "time": time_str,
+                "subject": subject,
+                "type": ltype,
+                "teacher": teacher,
+                "room": room,
+            })
+        return cleaned
+
+    def validate_items(items: list) -> list:
+        errors = []
+        if not items:
+            return ["пустой список пар"]
+
+        slots = {}
+        teachers = {}
+        dates = set()
+        empty_rooms = 0
+
+        for it in items:
+            g, d, t = it["group"], it["date"], it["time"]
+            subj, teacher, room = it["subject"], it["teacher"], it["room"]
+            subj_l, room_l = subj.lower(), room.lower()
+
+            try:
+                datetime.strptime(d, "%d.%m.%Y")
+                dates.add(d)
+            except ValueError:
+                errors.append(f"кривая дата '{d}' у {g}")
+
+            if not room:
+                empty_rooms += 1
+
+            # 1. Предмет <-> аудитория
+            if "физическ" in subj_l and room_l and "спорт" not in room_l and "дот" not in room_l:
+                errors.append(f"{g} {d} {t}: физра в странной аудитории '{room}'")
+            if "спорт" in room_l and "физическ" not in subj_l:
+                errors.append(f"{g} {d} {t}: '{subj}' не может быть в '{room}'")
+
+            # 2. Конфликт слота у одной группы
+            slots.setdefault((g, d, t), set()).add(subj)
+
+            # 3. Один преподаватель в двух разных кабинетах одновременно
+            if teacher and room_l:
+                teachers.setdefault((d, t, teacher.lower()), set()).add(room)
+
+        for (g, d, t), subjs in slots.items():
+            if len(subjs) > 1 and not all("иностранн" in s.lower() for s in subjs):
+                errors.append(f"{g} {d} {t}: 2 разных предмета в одном слоте ({'; '.join(sorted(subjs))})")
+
+        for (d, t, tch), rooms in teachers.items():
+            if len(rooms) > 1:
+                errors.append(f"{d} {t}: преподаватель '{tch}' одновременно в разных ауд. ({', '.join(sorted(rooms))})")
+
+        if len(items) >= 5 and empty_rooms > len(items) * 0.3:
+            errors.append(f"у {empty_rooms} из {len(items)} пар пропущена аудитория")
+
+        m = re.search(r"(\d{1,2})\s*[-–]\s*(\d{1,2})", fname)
+        if m and (int(m.group(2)) - int(m.group(1)) >= 4) and len(dates) < 5:
+            errors.append(f"найдено только {len(dates)} дней ({', '.join(sorted(dates))}) для недели {m.group(0)}")
+
+        return errors
+
+    def call_gemini(prompt_text: str):
         payload = {
             "contents": [{
                 "parts": [
-                    {"inlineData": {"mimeType": "image/jpeg", "data": b64_img}},
-                    {"text": prompt},
+                    {"inlineData": {"mimeType": "application/pdf", "data": b64_pdf}},
+                    {"text": prompt_text},
                 ]
             }],
             "generationConfig": {
@@ -1060,42 +1145,74 @@ def parse_pdf_with_gemini(pdf_bytes: bytes, source_url: str, schedule: dict) -> 
                 "thinkingConfig": {"thinkingBudget": 4096},
             },
         }
-        try:
-            resp = requests.post(url, json=payload, timeout=180)
-            resp.raise_for_status()
-            raw_json = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
-            items = json.loads(raw_json)
-        except Exception as e:
-            print(f"(OCR часть {idx} ошибка: {e})", end=" ")
-            continue
-[20.12.2026 15:51] ильяс: for item in items:
-            group = str(item.get("group", "")).strip()
-            date_str = str(item.get("date", "")).strip()
-            time_str = str(item.get("time", "")).strip().replace(":", ".").replace(" ", "")
-            subject = str(item.get("subject", "")).strip()
-            if not (group and date_str and time_str and subject):
-                continue
+        for model in ("gemini-2.5-pro", "gemini-2.5-flash"):
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+            try:
+                r = requests.post(url, json=payload, timeout=180)
+                if r.status_code != 200:
+                    print(f"({model}: HTTP {r.status_code})", end=" ")
+                    continue
+                parts_out = r.json()["candidates"][0]["content"]["parts"]
+                raw = "".join(p.get("text", "") for p in parts_out if not p.get("thought")).strip()
+                raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw)
+                return clean_items(json.loads(raw))
+            except Exception as e:
+                print(f"({model}: {e})", end=" ")
+        return None
 
-            m = re.match(r"^(\d{1,2})\.(\d{1,2})\.(\d{4})$", date_str)
-            if m:
-                date_str = f"{m.group(3)}-{int(m.group(2)):02d}-{int(m.group(1)):02d}"
-            if re.match(r"^\d\.\d\d-", time_str):
-                time_str = "0" + time_str
+    base_prompt = (
+        "Перед тобой скан таблицы расписания университета.\n"
+        "Извлеки ВСЕ пары для ВСЕХ групп и ВСЕХ дней (с понедельника по пятницу/субботу) в JSON-массив объектов с полями:\n"
+        "group (например 'ОГБ-11-3', 'ОЭБ-11-1', 'ОЮБ-11-1', 'ОЮБ-11-2'), "
+        "date (СТРОГО 'ДД.ММ.ГГГГ', например '21.12.2026'), "
+        "time (СТРОГО 'ЧЧ:ММ-ЧЧ:ММ', например '08:30-10:00'), "
+        "subject (название дисциплины), "
+        "type ('ЛК', 'ПЗ', 'ЛАБ', 'ЗАЧЕТ', 'ЭКЗАМЕН', 'КОНС' или ''), "
+        "teacher (преподаватель), "
+        "room (аудитория или 'Спортзал' / 'ДОТ').\n\n"
+        "СТРОГИЕ ПРАВИЛА:\n"
+        "1) У каждой группы своя колонка пары и сразу справа от неё своя колонка аудитории. НЕ смешивай соседние колонки групп.\n"
+        "2) Пустые ячейки пропускай. НЕ копируй пары из соседней группы или соседнего времени.\n"
+        "3) 'Физическая подготовка' всегда в 'Спортзал', а другие предметы в 'Спортзал' не бывают.\n"
+        "4) '113' или '13' в типе занятия — это 'ПЗ'. 'ОЗБ-11-1' не бывает, это 'ОЭБ-11-1'."
+    )
 
-            dedup_key = (group, date_str, time_str, subject.lower())
-            if dedup_key in seen:
-                continue
-            seen.add(dedup_key)
+    # Проход 1
+    items = call_gemini(base_prompt)
+    if items is None:
+        return 0
 
-            lesson = {
-                "time": time_str,
-                "subject": subject,
-                "type": str(item.get("type", "")).strip(),
-                "teacher": str(item.get("teacher", "")).strip(),
-                "room": str(item.get("room", "")).strip(),
-            }
-            count += add_lesson(schedule, group, date_str, lesson)
+    errors = validate_items(items)
 
+    # Проход 2 (авто-перепроверка, если валидатор нашёл косяки)
+    if errors:
+        print(f"(проверка: {len(errors)} ош., перепроверяю...)", end=" ")
+        fix_prompt = (
+            base_prompt
+            + "\n\nВ предыдущей попытке распознавания нашлись следующие ошибки:\n- "
+            + "\n- ".join(errors[:15])
+            + "\n\nПерепроверь проблемные ячейки и все дни строго по скану PDF и верни ПОЛНЫЙ исправленный JSON-массив.\n"
+            + f"Предыдущий JSON:\n{json.dumps(items, ensure_ascii=False)}"
+        )
+        items2 = call_gemini(fix_prompt)
+        if items2:
+            errors2 = validate_items(items2)
+            if len(errors2) <= len(errors):
+                items, errors = items2, errors2
+
+    if errors:
+        print(f"\n  [!] ВНИМАНИЕ ({fname}) остались сомнения: " + " | ".join(errors[:5]))
+
+    count = 0
+    for it in items:
+        lesson = {
+            "time": it["time"],
+            "subject": it["subject"],
+            "type": it["type"],
+            "teacher": it["teacher"],
+            "room": it["room"],
+        }
+        count += add_lesson(schedule, it["group"], it["date"], lesson)
     return count
 def parse_pdf(pdf_bytes: bytes, source_url: str, schedule: dict, ref_date: date | None = None) -> int:
     added = 0
