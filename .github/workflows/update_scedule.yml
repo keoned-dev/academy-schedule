@@ -34,5 +34,6 @@ jobs:
           git config --local user.email "github-actions[bot]@users.noreply.github.com"
           git config --local user.name "github-actions[bot]"
           git add schedule.json
+          [ -d ocr_cache ] && git add ocr_cache
           git diff --staged --quiet || git commit -m "chore: update schedule.json"
           git push
