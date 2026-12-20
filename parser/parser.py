@@ -1024,11 +1024,25 @@ def parse_pdf_with_gemini(pdf_bytes: bytes, source_url: str, schedule: dict) -> 
         "generationConfig": {
             "responseMimeType": "application/json",
             "temperature": 0,
+            "thinkingConfig": {"thinkingBudget": 4096},
         },
     }
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent?key={api_key}"
+
+    resp = None
+    for model in ("gemini-2.5-pro", "gemini-2.5-flash"):
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+        try:
+            r = requests.post(url, json=payload, timeout=180)
+            if r.status_code == 200:
+                resp = r
+                break
+            print(f"({model}: HTTP {r.status_code})", end=" ")
+        except Exception as e:
+            print(f"({model}: {e})", end=" ")
+
+    if resp is None:
+        return 0
     try:
-        resp = requests.post(url, json=payload, timeout=180)
         resp.raise_for_status()
         raw_json = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
         items = json.loads(raw_json)
