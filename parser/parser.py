@@ -984,6 +984,7 @@ def parse_vertical_table(
     return added
 
 def parse_pdf_with_gemini(pdf_bytes: bytes, source_url: str, schedule: dict) -> int:
+    import os, base64, json
     gemini_key = os.environ.get("GEMINI_API_KEY")
     mistral_key = os.environ.get("MISTRAL_API_KEY")
     if not gemini_key or not mistral_key:
@@ -1058,17 +1059,14 @@ def parse_pdf_with_gemini(pdf_bytes: bytes, source_url: str, schedule: dict) -> 
         subject = str(item.get("subject", "")).strip()
         if not (group and date_str and time_str and subject):
             continue
-        add_lesson(
-            schedule,
-            group,
-            date_str,
-            time_str,
-            subject,
-            str(item.get("type", "")).strip(),
-            str(item.get("teacher", "")).strip(),
-            str(item.get("room", "")).strip(),
-        )
-        count += 1
+        lesson = {
+            "time": time_str,
+            "subject": subject,
+            "type": str(item.get("type", "")).strip(),
+            "teacher": str(item.get("teacher", "")).strip(),
+            "room": str(item.get("room", "")).strip(),
+        }
+        count += add_lesson(schedule, group, date_str, lesson)
     return count
 def parse_pdf(pdf_bytes: bytes, source_url: str, schedule: dict, ref_date: date | None = None) -> int:
     added = 0
