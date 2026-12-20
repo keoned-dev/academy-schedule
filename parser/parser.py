@@ -1093,6 +1093,8 @@ def parse_pdf(pdf_bytes: bytes, source_url: str, schedule: dict, ref_date: date 
                         ref_date=ref_date,
                         carry_state=carry_state,
                     )
+    if added == 0:
+        added += parse_pdf_with_gemini(pdf_bytes, source_url, schedule)
     return added
 
 
