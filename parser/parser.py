@@ -1026,7 +1026,7 @@ def parse_pdf_with_gemini(pdf_bytes: bytes, source_url: str, schedule: dict) -> 
             "temperature": 0,
         },
     }
-url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent?key={api_key}"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent?key={api_key}"
     try:
         resp = requests.post(url, json=payload, timeout=180)
         resp.raise_for_status()
