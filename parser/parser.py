@@ -112,9 +112,12 @@ def get_content_root(soup: BeautifulSoup) -> BeautifulSoup:
             return node
     return soup
 
+
 def pdf_version(url: str) -> int:
     m = re.search(r"[?&]v=(\d+)", url)
     return int(m.group(1)) if m else 0
+
+
 def collect_pdf_links(errors: list[str]) -> list[str]:
     print(f"Читаю главную страницу: {BASE_URL}")
     soup = BeautifulSoup(fetch(BASE_URL).text, "html.parser")
@@ -284,11 +287,13 @@ def fix_spaced_letters(text: str) -> str:
 def clean_room(raw_room: str | None) -> str:
     if not raw_room:
         return ""
+    lines = [re.sub(r"(?<!\d)(\d)[ \t]+(\d)[ \t]+(\d)(?!\d)", r"\1\2\3", ln) for ln in raw_room.splitlines()]
+    normalized = "\n".join(lines)
     # Две подгруппы в одной ячейке: '413\n209' не должно склеиваться в '413209'
-    numbers = re.findall(r"(?<!\d)\d{3}(?:[ \t]?[ЦцA-Za-zА-Яа-яЁё](?![A-Za-zА-Яа-яЁё]))?(?!\d)", raw_room)
+    numbers = re.findall(r"(?<!\d)\d{3}(?:[ \t]?[ЦцA-Za-zА-Яа-яЁё](?![A-Za-zА-Яа-яЁё]))?(?!\d)", normalized)
     if len(numbers) > 1:
         return " / ".join(re.sub(r"\s+", "", n) for n in numbers)
-    return re.sub(r"\s+", "", raw_room).strip(".,;:")
+    return re.sub(r"\s+", "", normalized).strip(".,;:")
 
 
 def normalize_time(raw_time: str | None) -> str:
@@ -440,7 +445,13 @@ def extract_vertical_date_clusters(
     if not cell_chars:
         return [], ""
 
-    rotated_count = sum(1 for c in cell_chars if not c.get("upright", True))
+    def _is_rotated_char(c: dict) -> bool:
+        if not c.get("upright", True):
+            return True
+        m = c.get("matrix")
+        return bool(m and len(m) >= 4 and (abs(m[1]) > abs(m[0]) or abs(m[2]) > abs(m[3])))
+
+    rotated_count = sum(1 for c in cell_chars if _is_rotated_char(c))
     if rotated_count >= len(cell_chars) / 2.0:
         # Сначала кластеризуем по Y, чтобы разделить разные даты, если в одном блоке их несколько
         by_y = sorted(cell_chars, key=lambda c: c["top"])
@@ -983,6 +994,7 @@ def parse_vertical_table(
 
     return added
 
+
 def parse_pdf_with_gemini(pdf_bytes: bytes, source_url: str, schedule: dict) -> int:
     import os, re, base64, json, hashlib
     from datetime import datetime
@@ -1067,10 +1079,10 @@ def parse_pdf_with_gemini(pdf_bytes: bytes, source_url: str, schedule: dict) -> 
         return d
 
     def normalize_time(t: str) -> str:
-        t = re.sub(r"\s+", "", t.strip()).replace(".", ":")
-        m = re.match(r"^(\d{1,2}):(\d{2})[-–—](\d{1,2}):(\d{2})$", t)
+        t = re.sub(r"\s+", "", t.strip()).replace(":", ".")
+        m = re.match(r"^(\d{1,2})\.(\d{2})[-–—](\d{1,2})\.(\d{2})$", t)
         if m:
-            return f"{int(m.group(1)):02d}:{m.group(2)}-{int(m.group(3)):02d}:{m.group(4)}"
+            return f"{int(m.group(1)):02d}.{m.group(2)}-{int(m.group(3)):02d}.{m.group(4)}"
         return t
 
     def sort_key(it: dict):
@@ -1214,7 +1226,7 @@ def parse_pdf_with_gemini(pdf_bytes: bytes, source_url: str, schedule: dict) -> 
         "Извлеки ВСЕ пары для ВСЕХ групп и ВСЕХ дней (с понедельника по пятницу/субботу) в JSON-массив объектов с полями:\n"
         "group (например 'ОГБ-11-3', 'ОЭБ-11-1', 'ОЮБ-11-1', 'ОЮБ-11-2'), "
         "date (СТРОГО 'ДД.ММ.ГГГГ', например '21.12.2026'), "
-        "time (СТРОГО 'ЧЧ:ММ-ЧЧ:ММ', например '08:30-10:00'), "
+        "time (СТРОГО 'ЧЧ.ММ-ЧЧ.ММ', например '08.30-10.00'), "
         "subject (название дисциплины), "
         "type ('ЛК', 'ПЗ', 'ЛАБ', 'ЗАЧЕТ', 'ЭКЗАМЕН', 'КОНС' или ''), "
         "teacher (преподаватель), "
@@ -1268,6 +1280,8 @@ def parse_pdf_with_gemini(pdf_bytes: bytes, source_url: str, schedule: dict) -> 
         print(f"(не удалось сохранить кэш: {e})", end=" ")
 
     return save_to_schedule(items)
+
+
 def parse_pdf(pdf_bytes: bytes, source_url: str, schedule: dict, ref_date: date | None = None) -> int:
     added = 0
     carry_state: dict = {"date": None, "time": None}
