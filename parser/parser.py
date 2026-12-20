@@ -984,91 +984,92 @@ def parse_vertical_table(
     return added
 
 def parse_pdf_with_gemini(pdf_bytes: bytes, source_url: str, schedule: dict) -> int:
-    import base64
-    import os
-
-    api_key = os.environ.get("GEMINI_API_KEY")
-    if not api_key:
+    gemini_key = os.environ.get("GEMINI_API_KEY")
+    mistral_key = os.environ.get("MISTRAL_API_KEY")
+    if not gemini_key or not mistral_key:
+        print("(нет GEMINI_API_KEY или MISTRAL_API_KEY)", end=" ")
         return 0
 
     global CURRENT_SOURCE
-    CURRENT_SOURCE = f"{unquote(source_url.split('/')[-1])}, OCR"
+    CURRENT_SOURCE = f"{unquote(source_url.split('/')[-1])} OCR"
 
+    # 1. Mistral OCR: превращаем скан PDF в чистую Markdown-таблицу
+    b64_pdf = base64.b64encode(pdf_bytes).decode("ascii")
+    try:
+        ocr_resp = requests.post(
+            "https://api.mistral.ai/v1/ocr",
+            headers={"Authorization": f"Bearer {mistral_key}"},
+            json={
+                "model": "mistral-ocr-latest",
+                "document": {
+                    "type": "document_url",
+                    "document_url": f"data:application/pdf;base64,{b64_pdf}",
+                },
+            },
+            timeout=120,
+        )
+        ocr_resp.raise_for_status()
+        pages = ocr_resp.json().get("pages", [])
+        md_text = "\n\n".join(p.get("markdown", "") for p in pages).strip()
+        if not md_text:
+            print("(Mistral вернул пустой текст)", end=" ")
+            return 0
+    except Exception as e:
+        print(f"(Mistral OCR ошибка: {e})", end=" ")
+        return 0
+
+    # 2. Gemini: переводим чистую таблицу в JSON по твоей схеме
     prompt = (
-         "Это скан таблицы расписания занятий университета. "
-        "Внимательно проследи вертикальные линии колонок для каждой группы (у каждой группы колонка предмета и рядом колонка аудитории) "
-        "и горизонтальные линии строк времени (8.30-10.00, 10.10-11.40, 12.30-14.00, 14.10-15.40). "
-        "СТРОГИЕ ПРАВИЛА: "
-        "1) Никогда не переноси пары из соседней группы или соседней строки времени. "
-        "2) Если ячейка на пересечении группы и времени пустая — ПРОПУСТИ её, ничего не выдумывай. "
-        "3) В одном слоте (group, date, time) у группы может быть только ОДНА запись. "
-        "4) Если тип занятия на скане распознаётся плохо (как '113' или '13'), это 'ПЗ'. "
-        "Верни строго JSON-массив объектов с полями: "
+        "Ниже распознанная таблица расписания университета в формате Markdown.\n"
+        "Преобразуй её строго в JSON-массив объектов с полями: "
         "group (например 'ОЮБ-11-1'), date ('ДД.ММ.ГГГГ'), time ('08.30-10.00'), "
         "subject (название дисциплины), type ('ЛК', 'ПЗ', 'ЛАБ', 'ЗАЧЕТ', 'ЭКЗАМЕН', 'КОНС' или ''), "
-        "teacher (преподаватель), room (аудитория или 'Спортзал' / 'ДОТ')."
+        "teacher (преподаватель), room (аудитория или 'Спортзал' / 'ДОТ').\n"
+        "ПРАВИЛА:\n"
+        "1) Строго соблюдай колонки групп из таблицы, не переноси пары между группами.\n"
+        "2) Пустые ячейки пропускай.\n"
+        "3) Если тип занятия распознан как '113' или '13', пиши 'ПЗ'.\n\n"
+        f"ТАБЛИЦА:\n{md_text}"
     )
 
     payload = {
-        "contents": [{
-            "parts": [
-                {"text": prompt},
-                {
-                    "inline_data": {
-                        "mime_type": "application/pdf",
-                        "data": base64.b64encode(pdf_bytes).decode("ascii"),
-                    }
-                },
-            ]
-        }],
+        "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {
             "responseMimeType": "application/json",
             "temperature": 0,
-            "thinkingConfig": {"thinkingBudget": 4096},
         },
     }
 
-    resp = None
-    for model in ("gemini-2.5-pro", "gemini-2.5-flash"):
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
-        try:
-            r = requests.post(url, json=payload, timeout=180)
-            if r.status_code == 200:
-                resp = r
-                break
-            print(f"({model}: HTTP {r.status_code})", end=" ")
-        except Exception as e:
-            print(f"({model}: {e})", end=" ")
-
-    if resp is None:
-        return 0
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={gemini_key}"
     try:
+        resp = requests.post(url, json=payload, timeout=120)
         resp.raise_for_status()
         raw_json = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
         items = json.loads(raw_json)
     except Exception as e:
-        print(f"(OCR ошибка: {e})", end=" ")
+        print(f"(Gemini ошибка: {e})", end=" ")
         return 0
 
-    added = 0
+    count = 0
     for item in items:
-        group = fix_spaced_letters(str(item.get("group") or "").strip())
-        date_str = parse_date_from_text(str(item.get("date") or ""))
-        time_str = normalize_time(str(item.get("time") or ""))
-        if not (group and date_str and is_valid_time_slot(time_str)):
+        group = str(item.get("group", "")).strip()
+        date_str = str(item.get("date", "")).strip()
+        time_str = str(item.get("time", "")).strip()
+        subject = str(item.get("subject", "")).strip()
+        if not (group and date_str and time_str and subject):
             continue
-        lesson = {
-            "time": time_str,
-            "subject": fix_spaced_letters(str(item.get("subject") or "")),
-            "type": normalize_lesson_type(str(item.get("type") or "")),
-            "teacher": fix_spaced_letters(str(item.get("teacher") or "")),
-            "room": clean_room(str(item.get("room") or "")),
-        }
-        added += add_lesson(schedule, group, date_str, lesson)
-    return added
-    if added == 0:
-        added += parse_pdf_with_gemini(pdf_bytes, source_url, schedule)
-    return added
+        add_lesson(
+            schedule,
+            group,
+            date_str,
+            time_str,
+            subject,
+            str(item.get("type", "")).strip(),
+            str(item.get("teacher", "")).strip(),
+            str(item.get("room", "")).strip(),
+        )
+        count += 1
+    return count
 def parse_pdf(pdf_bytes: bytes, source_url: str, schedule: dict, ref_date: date | None = None) -> int:
     added = 0
     carry_state: dict = {"date": None, "time": None}
