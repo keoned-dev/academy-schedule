@@ -1116,7 +1116,9 @@ def main():
     if not pdf_links:
         raise SystemExit("Не найдено ни одного PDF — оставляем старый schedule.json без изменений.")
 
-     schedule: dict = {}
+    import hashlib
+
+    schedule: dict = {}
     seen_hashes: set[str] = set()
     for i, url in enumerate(pdf_links, 1):
         filename = unquote(url.split("/")[-1].split("?")[0])
@@ -1133,7 +1135,6 @@ def main():
         except Exception as e:
             errors.append(f"{filename}: {e}")
             print(f"ОШИБКА: {e}")
-
     if not schedule:
         raise SystemExit("Не удалось разобрать ни одной группы — отменяем перезапись schedule.json.")
 
