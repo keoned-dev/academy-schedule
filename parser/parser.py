@@ -983,7 +983,72 @@ def parse_vertical_table(
 
     return added
 
+def parse_pdf_with_gemini(pdf_bytes: bytes, source_url: str, schedule: dict) -> int:
+    import base64
+    import os
 
+    api_key = os.environ.get("GEMINI_API_KEY")
+    if not api_key:
+        return 0
+
+    global CURRENT_SOURCE
+    CURRENT_SOURCE = f"{unquote(source_url.split('/')[-1])}, OCR"
+
+    prompt = (
+        "Это скан таблицы расписания занятий университета. "
+        "Извлеки ВСЕ занятия для ВСЕХ групп. "
+        "Верни строго JSON-массив объектов с полями: "
+        "group (например 'ОЮБ-11-1'), date ('ДД.ММ.ГГГГ'), time ('08.30-10.00'), "
+        "subject (название дисциплины), type ('ЛК', 'ПЗ', 'ЛАБ', 'ЗАЧЕТ', 'ЭКЗАМЕН', 'КОНС' или ''), "
+        "teacher (преподаватель), room (аудитория или 'Спортзал' / 'ДОТ'). "
+        "Если в одной ячейке два преподавателя/аудитории для подгрупп, запиши аудитории через ' / '. "
+        "Пустые ячейки пропускай."
+    )
+
+    payload = {
+        "contents": [{
+            "parts": [
+                {"text": prompt},
+                {
+                    "inline_data": {
+                        "mime_type": "application/pdf",
+                        "data": base64.b64encode(pdf_bytes).decode("ascii"),
+                    }
+                },
+            ]
+        }],
+        "generationConfig": {"responseMimeType": "application/json"},
+    }
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
+    try:
+        resp = requests.post(url, json=payload, timeout=120)
+        resp.raise_for_status()
+        raw_json = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
+        items = json.loads(raw_json)
+    except Exception as e:
+        print(f"(OCR ошибка: {e})", end=" ")
+        return 0
+
+    added = 0
+    for item in items:
+        group = fix_spaced_letters(str(item.get("group") or "").strip())
+        date_str = parse_date_from_text(str(item.get("date") or ""))
+        time_str = normalize_time(str(item.get("time") or ""))
+        if not (group and date_str and is_valid_time_slot(time_str)):
+            continue
+        lesson = {
+            "time": time_str,
+            "subject": fix_spaced_letters(str(item.get("subject") or "")),
+            "type": normalize_lesson_type(str(item.get("type") or "")),
+            "teacher": fix_spaced_letters(str(item.get("teacher") or "")),
+            "room": clean_room(str(item.get("room") or "")),
+        }
+        added += add_lesson(schedule, group, date_str, lesson)
+    return added
+    if added == 0:
+        added += parse_pdf_with_gemini(pdf_bytes, source_url, schedule)
+    return added
 def parse_pdf(pdf_bytes: bytes, source_url: str, schedule: dict, ref_date: date | None = None) -> int:
     added = 0
     carry_state: dict = {"date": None, "time": None}
