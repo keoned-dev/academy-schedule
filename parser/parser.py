@@ -1110,12 +1110,18 @@ def main():
     if not pdf_links:
         raise SystemExit("Не найдено ни одного PDF — оставляем старый schedule.json без изменений.")
 
-    schedule: dict = {}
+     schedule: dict = {}
+    seen_hashes: set[str] = set()
     for i, url in enumerate(pdf_links, 1):
         filename = unquote(url.split("/")[-1].split("?")[0])
         print(f"[{i}/{len(pdf_links)}] Разбираю: {filename}", end=" ... ", flush=True)
         try:
             content = Path(url).read_bytes() if args.pdf else fetch(url, timeout=30).content
+            file_hash = hashlib.md5(content).hexdigest()
+            if file_hash in seen_hashes:
+                print("дубликат (пропущен)")
+                continue
+            seen_hashes.add(file_hash)
             count = parse_pdf(content, url, schedule)
             print(f"+{count} пар")
         except Exception as e:
