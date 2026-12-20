@@ -984,17 +984,60 @@ def parse_vertical_table(
     return added
 
 def parse_pdf_with_gemini(pdf_bytes: bytes, source_url: str, schedule: dict) -> int:
-    import os, re, base64, json
+    import os, re, base64, json, hashlib
     from datetime import datetime
+
+    global CURRENT_SOURCE
+    fname = unquote(source_url.split("/")[-1])
+    CURRENT_SOURCE = f"{fname} OCR"
+
+    # Папка кэша ocr_cache/ в корне репозитория
+    repo_root = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+    cache_dir = os.path.join(repo_root, "ocr_cache")
+    os.makedirs(cache_dir, exist_ok=True)
+
+    pdf_hash = hashlib.sha256(pdf_bytes).hexdigest()
+    safe_name = re.sub(r"[^\w\-.]+", "_", os.path.splitext(fname)[0]).strip("_") or pdf_hash[:12]
+    cache_path = os.path.join(cache_dir, f"{safe_name}.json")
+
+    def save_to_schedule(items_list: list) -> int:
+        count = 0
+        for it in items_list:
+            if not isinstance(it, dict):
+                continue
+            group = str(it.get("group", "")).strip()
+            date_str = str(it.get("date", "")).strip()
+            time_str = str(it.get("time", "")).strip()
+            subject = str(it.get("subject", "")).strip()
+            if not (group and date_str and time_str and subject):
+                continue
+            lesson = {
+                "time": time_str,
+                "subject": subject,
+                "type": str(it.get("type", "")).strip(),
+                "teacher": str(it.get("teacher", "")).strip(),
+                "room": str(it.get("room", "")).strip(),
+            }
+            count += add_lesson(schedule, group, date_str, lesson)
+        return count
+
+    # 1. Проверяем кэш: если PDF уже распознан (или зафиксирован вручную), Gemini не вызываем
+    if os.path.exists(cache_path):
+        try:
+            with open(cache_path, "r", encoding="utf-8") as f:
+                cached = json.load(f)
+            if isinstance(cached, dict) and isinstance(cached.get("items"), list):
+                if cached.get("locked") is True or cached.get("sha256") == pdf_hash:
+                    print("(из кэша)", end=" ")
+                    return save_to_schedule(cached["items"])
+        except Exception as e:
+            print(f"(ошибка чтения кэша {safe_name}.json: {e})", end=" ")
+            return 0
 
     api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
         print("(нет GEMINI_API_KEY)", end=" ")
         return 0
-
-    global CURRENT_SOURCE
-    fname = unquote(source_url.split("/")[-1])
-    CURRENT_SOURCE = f"{fname} OCR"
 
     b64_pdf = base64.b64encode(pdf_bytes).decode("ascii")
     known_groups = set(schedule.keys())
@@ -1029,6 +1072,14 @@ def parse_pdf_with_gemini(pdf_bytes: bytes, source_url: str, schedule: dict) -> 
         if m:
             return f"{int(m.group(1)):02d}:{m.group(2)}-{int(m.group(3)):02d}:{m.group(4)}"
         return t
+
+    def sort_key(it: dict):
+        d = it.get("date", "")
+        try:
+            iso = datetime.strptime(d, "%d.%m.%Y").strftime("%Y-%m-%d")
+        except ValueError:
+            iso = d
+        return (it.get("group", ""), iso, it.get("time", ""), it.get("subject", ""))
 
     def clean_items(raw_items) -> list:
         if isinstance(raw_items, dict):
@@ -1075,6 +1126,7 @@ def parse_pdf_with_gemini(pdf_bytes: bytes, source_url: str, schedule: dict) -> 
                 "teacher": teacher,
                 "room": room,
             })
+        cleaned.sort(key=sort_key)
         return cleaned
 
     def validate_items(items: list) -> list:
@@ -1101,16 +1153,13 @@ def parse_pdf_with_gemini(pdf_bytes: bytes, source_url: str, schedule: dict) -> 
             if not room:
                 empty_rooms += 1
 
-            # 1. Предмет <-> аудитория
             if "физическ" in subj_l and room_l and "спорт" not in room_l and "дот" not in room_l:
                 errors.append(f"{g} {d} {t}: физра в странной аудитории '{room}'")
             if "спорт" in room_l and "физическ" not in subj_l:
                 errors.append(f"{g} {d} {t}: '{subj}' не может быть в '{room}'")
 
-            # 2. Конфликт слота у одной группы
             slots.setdefault((g, d, t), set()).add(subj)
 
-            # 3. Один преподаватель в двух разных кабинетах одновременно
             if teacher and room_l:
                 teachers.setdefault((d, t, teacher.lower()), set()).add(room)
 
@@ -1177,14 +1226,12 @@ def parse_pdf_with_gemini(pdf_bytes: bytes, source_url: str, schedule: dict) -> 
         "4) '113' или '13' в типе занятия — это 'ПЗ'. 'ОЗБ-11-1' не бывает, это 'ОЭБ-11-1'."
     )
 
-    # Проход 1
     items = call_gemini(base_prompt)
     if items is None:
         return 0
 
     errors = validate_items(items)
 
-    # Проход 2 (авто-перепроверка, если валидатор нашёл косяки)
     if errors:
         print(f"(проверка: {len(errors)} ош., перепроверяю...)", end=" ")
         fix_prompt = (
@@ -1203,17 +1250,24 @@ def parse_pdf_with_gemini(pdf_bytes: bytes, source_url: str, schedule: dict) -> 
     if errors:
         print(f"\n  [!] ВНИМАНИЕ ({fname}) остались сомнения: " + " | ".join(errors[:5]))
 
-    count = 0
-    for it in items:
-        lesson = {
-            "time": it["time"],
-            "subject": it["subject"],
-            "type": it["type"],
-            "teacher": it["teacher"],
-            "room": it["room"],
-        }
-        count += add_lesson(schedule, it["group"], it["date"], lesson)
-    return count
+    # 2. Сохраняем результат в ocr_cache/<имя>.json (отсортировано по группам и датам)
+    try:
+        with open(cache_path, "w", encoding="utf-8") as f:
+            json.dump(
+                {
+                    "source": fname,
+                    "sha256": pdf_hash,
+                    "locked": False,
+                    "items": items,
+                },
+                f,
+                ensure_ascii=False,
+                indent=2,
+            )
+    except Exception as e:
+        print(f"(не удалось сохранить кэш: {e})", end=" ")
+
+    return save_to_schedule(items)
 def parse_pdf(pdf_bytes: bytes, source_url: str, schedule: dict, ref_date: date | None = None) -> int:
     added = 0
     carry_state: dict = {"date": None, "time": None}
