@@ -26,6 +26,7 @@ jobs:
       - name: Run schedule parser
         env: 
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
         run: python parser/parser.py --output schedule.json
 
       - name: Commit updated schedule.json
