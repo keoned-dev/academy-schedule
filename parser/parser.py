@@ -1068,7 +1068,7 @@ def parse_pdf_with_gemini(pdf_bytes: bytes, source_url: str, schedule: dict) -> 
         except Exception as e:
             print(f"(OCR часть {idx} ошибка: {e})", end=" ")
             continue
-        for item in items:
+[20.12.2026 15:51] ильяс: for item in items:
             group = str(item.get("group", "")).strip()
             date_str = str(item.get("date", "")).strip()
             time_str = str(item.get("time", "")).strip().replace(":", ".").replace(" ", "")
