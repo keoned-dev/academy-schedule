@@ -459,7 +459,7 @@
     ctx.save();
     ctx.translate(f.x, f.y);
     ctx.rotate(f.rot);
-    ctx.strokeStyle = rgba(${rgb},${f.a});
+    ctx.strokeStyle = 'rgba(' + rgb + ',' + f.a + ')';
     ctx.lineWidth = Math.max(0.75, f.r * 0.11);
     ctx.lineCap = 'round';
     ctx.beginPath();
