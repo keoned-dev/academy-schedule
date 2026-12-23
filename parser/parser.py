@@ -359,7 +359,7 @@ def parse_date_from_text(raw_text: str | None, ref_date: date | None = None) -> 
     # 1. Цифровой формат строго с 4-значным годом (прямой и перевёрнутый)
     cleaned = re.sub(r"\s+", "", raw_text)
     for candidate in (cleaned, cleaned[::-1]):
-        for m in re.finditer(r"(\d{2})\.(\d{2})\.(\d{4})", candidate):
+        for m in re.finditer(r"(?<!\d)(\d{2})[.,]?(\d{2})[.,]?(\d{4})(?!\d)", candidate):
             d, mo, y = int(m.group(1)), int(m.group(2)), int(m.group(3))
             try:
                 dt = date(y, mo, d)
@@ -400,8 +400,13 @@ def extract_weekday_hint(raw_text: str | None) -> int | None:
         for key, wd in WEEKDAY_HINTS.items():
             if key in candidate:
                 return wd
+    letters = re.sub(r"[^а-яё]", "", low)
+    short_hints = {"пн": 0, "вт": 1, "ср": 2, "чт": 3, "пт": 4, "сб": 5, "вс": 6}
+    for candidate in (letters, letters[::-1]):
+        for key, wd in short_hints.items():
+            if key in candidate:
+                return wd
     return None
-
 
 def _group_rotated_chars_into_columns(chars: list[dict]) -> list[list[dict]]:
     """Группирует повёрнутые символы в вертикальные колонки по перекрытию X-интервалов (чтобы '.' не отрывалась от цифр)."""
