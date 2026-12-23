@@ -20,6 +20,977 @@
       --window-bg: #FFF7ED;
       --window-border: #FDBA74;
       --window-text: #C2410C;
+      --bm-accent: #D97706;
+      --bm-bg: #FEF3C7;
+      --bm-border: #F59E0B;
+      --bm-text: #92400E;
+      --danger: #DC2626;
+    }
+    [data-theme="dark"] {
+      --bg: #0E1117;
+      --surface: #171B24;
+      --surface-var: #212735;
+      --primary: #5B8DEF;
+      --text: #F1F4F9;
+      --text-sec: #9AA4B6;
+      --outline: #2B3345;
+      --window-bg: #2A1D12;
+      --window-border: #7C2D12;
+      --window-text: #FDBA74;
+      --bm-accent: #FBBF24;
+      --bm-bg: #2B2110;
+      --bm-border: #B45309;
+      --bm-text: #FDE68A;
+      --danger: #F87171;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Onest', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 16px 14px 32px;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+      gap: 8px;
+    }
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .title { font-size: 20px; font-weight: 700; letter-spacing: -0.2px; }
+    .updated { font-size: 12px; color: var(--text-sec); margin-top: 2px; }
+    .icon-btn {
+      background: var(--surface-var);
+      color: var(--text);
+      border: 1px solid var(--outline);
+      border-radius: 12px;
+      padding: 8px 11px;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: 0.15s;
+    }
+    .icon-btn.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #FFFFFF;
+    }
+    .bm-count {
+      background: var(--bm-accent);
+      color: #FFFFFF;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 999px;
+      line-height: 1.4;
+    }
+    .icon-btn.active .bm-count {
+      background: rgba(255, 255, 255, 0.25);
+      color: #FFFFFF;
+    }
+    .group-select {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 14px;
+      border: 1px solid var(--outline);
+      background: var(--surface);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 15px;
+      font-weight: 600;
+      margin-bottom: 14px;
+      outline: none;
+    }
+    .days-bar {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 8px;
+      margin-bottom: 12px;
+      scrollbar-width: none;
+    }
+    .days-bar::-webkit-scrollbar { display: none; }
+    .day-chip {
+      position: relative;
+      flex: 0 0 auto;
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      color: var(--text);
+      border-radius: 12px;
+      padding: 8px 14px;
+      text-align: center;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+    .day-chip.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #FFFFFF;
+    }
+    .day-dot {
+      position: absolute;
+      top: 5px;
+      right: 5px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--bm-accent);
+    }
+    .day-chip.active .day-dot {
+      background: #FDE68A;
+    }
+    .day-wd { font-size: 13px; font-weight: 700; }
+    .day-dt { font-size: 11px; opacity: 0.85; margin-top: 2px; }
+    .lessons { display: flex; flex-direction: column; gap: 8px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 16px;
+      padding: 14px;
+      transition: border-color 0.15s;
+    }
+    .card.bookmarked {
+      border-color: var(--bm-border);
+      box-shadow: inset 3px 0 0 var(--bm-accent);
+    }
+    .card.past-bm {
+      opacity: 0.65;
+    }
+    .card-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+      gap: 8px;
+    }
+    .card-top-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .time { font-size: 14px; font-weight: 700; color: var(--primary); }
+    .bm-date-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-sec);
+      margin-bottom: 4px;
+    }
+    .badge {
+      font-size: 11px;
+      font-weight: 700;
+      color: #FFFFFF;
+      padding: 3px 9px;
+      border-radius: 8px;
+      text-transform: uppercase;
+    }
+    .badge-lk { background: #3B82F6; }
+    .badge-pz { background: #10B981; }
+    .badge-ex { background: #F59E0B; }
+    .badge-other { background: #64748B; }
+    .bm-btn {
+      background: transparent;
+      border: none;
+      padding: 4px;
+      margin: -4px -2px -4px 0;
+      cursor: pointer;
+      color: var(--text-sec);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 8px;
+    }
+    .bm-btn.saved {
+      color: var(--bm-accent);
+    }
+    .bm-btn svg {
+      width: 20px;
+      height: 20px;
+      display: block;
+    }
+    .subject { font-size: 16px; font-weight: 600; line-height: 1.3; margin-bottom: 8px; }
+    .note-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      margin-bottom: 8px;
+      padding: 4px 10px;
+      border-radius: 8px;
+      background: var(--bm-bg);
+      border: 1px solid var(--bm-border);
+      color: var(--bm-text);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      max-width: 100%;
+      word-break: break-word;
+    }
+    .meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 10px;
+      font-size: 13px;
+      color: var(--text-sec);
+    }
+    .room {
+      flex-shrink: 0;
+      background: var(--surface-var);
+      color: var(--text);
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 8px;
+      font-size: 12px;
+    }
+    .break-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 4px 10px;
+      font-size: 13px;
+      color: var(--text-sec);
+    }
+    .window-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 9px 14px;
+      border-radius: 12px;
+      background: var(--window-bg);
+      border: 1px dashed var(--window-border);
+      color: var(--window-text);
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .empty {
+      text-align: center;
+      color: var(--text-sec);
+      padding: 40px 16px;
+      font-size: 15px;
+    }
+    .section-label {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: var(--text-sec);
+      margin: 6px 2px 2px;
+    }
+
+    /* Модальное окно заметки */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.5);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      z-index: 10000;
+      padding: 12px;
+    }
+    .modal-backdrop.open {
+      display: flex;
+    }
+    .modal {
+      width: 100%;
+      max-width: 460px;
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 18px;
+      padding: 16px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
+    }
+    .modal-title {
+      font-size: 15px;
+      font-weight: 700;
+      margin-bottom: 4px;
+      line-height: 1.3;
+    }
+    .modal-sub {
+      font-size: 12px;
+      color: var(--text-sec);
+      margin-bottom: 12px;
+    }
+    .quick-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .quick-tag {
+      background: var(--surface-var);
+      color: var(--text);
+      border: 1px solid var(--outline);
+      border-radius: 999px;
+      padding: 5px 10px;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .note-input {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--outline);
+      background: var(--bg);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 14px;
+      outline: none;
+      margin-bottom: 12px;
+    }
+    .note-input:focus {
+      border-color: var(--primary);
+    }
+    .modal-actions {
+      display: flex;
+      gap: 8px;
+      justify-content: flex-end;
+    }
+    .btn {
+      border: none;
+      border-radius: 12px;
+      padding: 10px 14px;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-primary {
+      background: var(--primary);
+      color: #FFFFFF;
+    }
+    .btn-sec {
+      background: var(--surface-var);
+      color: var(--text);
+    }
+    .btn-danger {
+      background: transparent;
+      color: var(--danger);
+      margin-right: auto;
+      padding-left: 4px;
+    }
+  </style>
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icon-512.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Расписание">
+  <meta name="theme-color" content="#0f172a">
+</head>
+<body>
+  <div class="header">
+    <div>
+      <div class="title">Расписание Академии</div>
+      <div class="updated" id="updated">Загрузка...</div>
+    </div>
+    <div class="header-actions">
+      <button class="icon-btn" id="bookmarksBtn" title="Отмеченные пары">
+        <span>🔖</span>
+        <span class="bm-count" id="bmCount" style="display:none">0</span>
+      </button>
+      <button class="icon-btn" id="refreshBtn">↻ Обновить</button>
+    </div>
+  </div>
+
+  <select class="group-select" id="groupSelect"></select>
+  <div class="days-bar" id="daysBar"></div>
+  <div class="lessons" id="lessons"></div>
+
+  <div class="modal-backdrop" id="noteModal">
+    <div class="modal">
+      <div class="modal-title" id="modalTitle">Отметить пару</div>
+      <div class="modal-sub" id="modalSub"></div>
+      <div class="quick-tags">
+        <button type="button" class="quick-tag" data-tag="Доклад">Доклад</button>
+        <button type="button" class="quick-tag" data-tag="Презентация">Презентация</button>
+        <button type="button" class="quick-tag" data-tag="Контрольная">Контрольная</button>
+        <button type="button" class="quick-tag" data-tag="Сдать долг">Сдать долг</button>
+      </div>
+      <input type="text" class="note-input" id="noteInput" maxlength="120" placeholder="Заметка (необязательно), например: доклад по 3 теме" />
+      <div class="modal-actions">
+        <button type="button" class="btn btn-danger" id="modalRemove" style="display:none">Убрать</button>
+        <button type="button" class="btn btn-sec" id="modalCancel">Отмена</button>
+        <button type="button" class="btn btn-primary" id="modalSave">Сохранить</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    var tg = window.Telegram && window.Telegram.WebApp;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+      if (tg.colorScheme === 'dark') {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      }
+      tg.onEvent('themeChanged', function() {
+        document.documentElement.setAttribute('data-theme', tg.colorScheme === 'dark' ? 'dark' : 'light');
+      });
+    } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+      document.documentElement.setAttribute('data-theme', 'dark');
+    }
+
+    var data = null;
+    var selectedGroup = '';
+    var selectedDate = '';
+    var showBookmarksOnly = false;
+    var bookmarks = {};
+    var currentModalKey = '';
+
+    try {
+      var saved = localStorage.getItem('bagsu_group');
+      selectedGroup = saved ? saved : '';
+      var savedBm = localStorage.getItem('bagsu_bookmarks');
+      if (savedBm) {
+        bookmarks = JSON.parse(savedBm) || {};
+      }
+    } catch (e) {}
+
+    function saveBookmarks() {
+      try {
+        localStorage.setItem('bagsu_bookmarks', JSON.stringify(bookmarks));
+      } catch (e) {}
+      updateBookmarksBadge();
+    }
+
+    function makeLessonKey(group, isoDate, lesson) {
+      return group + '|' + isoDate + '|' + (lesson.time || '') + '|' + (lesson.subject || '');
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function bookmarkSvg(filled) {
+      if (filled) {
+        return '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/></svg>';
+      }
+      return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/></svg>';
+    }
+
+    function updateBookmarksBadge() {
+      var count = 0;
+      if (data && data.groups && data.groups[selectedGroup]) {
+        var groupDays = data.groups[selectedGroup];
+        var dates = Object.keys(groupDays);
+        for (var i = 0; i < dates.length; i++) {
+          var lessons = (groupDays[dates[i]] && groupDays[dates[i]].lessons) ? groupDays[dates[i]].lessons : [];
+          for (var j = 0; j < lessons.length; j++) {
+            if (bookmarks[makeLessonKey(selectedGroup, dates[i], lessons[j])]) {
+              count++;
+            }
+          }
+        }
+      }
+      var badge = document.getElementById('bmCount');
+      if (count > 0) {
+        badge.textContent = String(count);
+        badge.style.display = 'inline-block';
+      } else {
+        badge.style.display = 'none';
+      }
+      var btn = document.getElementById('bookmarksBtn');
+      if (showBookmarksOnly) {
+        btn.classList.add('active');
+      } else {
+        btn.classList.remove('active');
+      }
+    }
+
+    function dayHasBookmark(isoDate, dayObj) {
+      var lessons = (dayObj && dayObj.lessons) ? dayObj.lessons : [];
+      for (var i = 0; i < lessons.length; i++) {
+        if (bookmarks[makeLessonKey(selectedGroup, isoDate, lessons[i])]) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function openNoteModal(key, subject, subText) {
+      currentModalKey = key;
+      var existing = bookmarks[key];
+      document.getElementById('modalTitle').textContent = subject || 'Отметить пару';
+      document.getElementById('modalSub').textContent = subText || '';
+      document.getElementById('noteInput').value = existing && existing.note ? existing.note : '';
+      document.getElementById('modalRemove').style.display = existing ? 'inline-block' : 'none';
+      document.getElementById('noteModal').classList.add('open');
+      setTimeout(function() {
+        document.getElementById('noteInput').focus();
+      }, 50);
+    }
+
+    function closeNoteModal() {
+      document.getElementById('noteModal').classList.remove('open');
+      currentModalKey = '';
+    }
+
+    function badgeClass(type) {
+      var t = (type ? type : '').toUpperCase();
+      if (t === 'ЛК') return 'badge-lk';
+      if (['ПЗ', 'ЛАБ', 'СЕМ'].indexOf(t) !== -1) return 'badge-pz';
+      if (['ЭКЗ', 'ЭКЗАМЕН', 'ЗАЧ', 'ЗАЧЕТ', 'ДИФ.ЗАЧ', 'КОНС'].indexOf(t) !== -1) return 'badge-ex';
+      return 'badge-other';
+    }
+
+    function parseTimeRange(str) {
+      if (!str) return null;
+      var m = str.match(/(\d{1,2})[.:](\d{2})\s*[-–—]\s*(\d{1,2})[.:](\d{2})/);
+      if (!m) return null;
+      var start = parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+      var end = parseInt(m[3], 10) * 60 + parseInt(m[4], 10);
+      var h1 = m[1].length === 1 ? '0' + m[1] : m[1];
+      var h2 = m[3].length === 1 ? '0' + m[3] : m[3];
+      return {
+        start: start,
+        end: end,
+        startStr: h1 + ':' + m[2],
+        endStr: h2 + ':' + m[4]
+      };
+    }
+
+    function formatDuration(mins) {
+      var h = Math.floor(mins / 60);
+      var m = mins % 60;
+      if (h > 0) {
+        return m > 0 ? (h + ' ч ' + m + ' мин') : (h + ' ч');
+      }
+      var lastTwo = mins % 100;
+      var lastOne = mins % 10;
+      var word = 'минут';
+      if (lastTwo < 11) {
+        if (lastOne === 1) word = 'минута';
+        else if (lastOne >= 2 && lastOne <= 4) word = 'минуты';
+      } else if (lastTwo > 14) {
+        if (lastOne === 1) word = 'минута';
+        else if (lastOne >= 2 && lastOne <= 4) word = 'минуты';
+      }
+      return mins + ' ' + word;
+    }
+
+    function loadSchedule() {
+      document.getElementById('updated').textContent = 'Обновляем...';
+      fetch('./schedule.json?t=' + Date.now())
+        .then(function(res) {
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          return res.json();
+        })
+        .then(function(json) {
+          data = json;
+          var upd = data.updated_at ? data.updated_at : '—';
+          document.getElementById('updated').textContent = 'Обновлено: ' + upd;
+          renderGroups();
+        })
+        .catch(function(err) {
+          document.getElementById('updated').textContent = 'Ошибка загрузки';
+          document.getElementById('lessons').innerHTML = '<div class="empty">Не удалось загрузить schedule.json (' + escapeHtml(err.message) + ')</div>';
+        });
+    }
+
+    function renderGroups() {
+      var select = document.getElementById('groupSelect');
+      var groups = data.groups_list ? data.groups_list : Object.keys(data.groups ? data.groups : {});
+      var html = '';
+      for (var i = 0; i < groups.length; i++) {
+        html += '<option value="' + escapeHtml(groups[i]) + '">' + escapeHtml(groups[i]) + '</option>';
+      }
+      select.innerHTML = html;
+      if (groups.indexOf(selectedGroup) === -1) {
+        selectedGroup = groups.length ? groups[0] : '';
+      }
+      select.value = selectedGroup;
+      renderView();
+    }
+
+    function renderView() {
+      updateBookmarksBadge();
+      if (showBookmarksOnly) {
+        document.getElementById('daysBar').style.display = 'none';
+        renderBookmarksList();
+      } else {
+        document.getElementById('daysBar').style.display = 'flex';
+        renderDays();
+      }
+    }
+
+    function renderDays() {
+      var daysBar = document.getElementById('daysBar');
+      var groupDays = (data.groups && data.groups[selectedGroup]) ? data.groups[selectedGroup] : {};
+      var isoDates = Object.keys(groupDays).sort();
+      if (!isoDates.length) {
+        daysBar.innerHTML = '';
+        document.getElementById('lessons').innerHTML = '<div class="empty">Для этой группы пар пока нет</div>';
+        return;
+      }
+      var todayIso = new Date().toISOString().slice(0, 10);
+      if (isoDates.indexOf(selectedDate) === -1) {
+        var found = '';
+        for (var i = 0; i < isoDates.length; i++) {
+          if (isoDates[i] >= todayIso) {
+            found = isoDates[i];
+            break;
+          }
+        }
+        selectedDate = found ? found : isoDates[0];
+      }
+      var html = '';
+      for (var j = 0; j < isoDates.length; j++) {
+        var iso = isoDates[j];
+        var d = groupDays[iso];
+        var active = (iso === selectedDate) ? ' active' : '';
+        var wd = d.weekday ? d.weekday : '';
+        var dt = (d.date ? d.date : iso).slice(0, 5);
+        var dot = dayHasBookmark(iso, d) ? '<span class="day-dot"></span>' : '';
+        html += '<div class="day-chip' + active + '" data-iso="' + iso + '">'
+          + dot
+          + '<div class="day-wd">' + escapeHtml(wd) + '</div>'
+          + '<div class="day-dt">' + escapeHtml(dt) + '</div>'
+          + '</div>';
+      }
+      daysBar.innerHTML = html;
+      var chips = daysBar.querySelectorAll('.day-chip');
+      for (var k = 0; k < chips.length; k++) {
+        chips[k].onclick = function() {
+          selectedDate = this.getAttribute('data-iso');
+          renderDays();
+        };
+      }
+      var dayInfo = groupDays[selectedDate];
+      renderLessons(
+        (dayInfo && dayInfo.lessons) ? dayInfo.lessons : [],
+        selectedDate,
+        dayInfo ? ((dayInfo.weekday ? dayInfo.weekday + ', ' : '') + (dayInfo.date || selectedDate)) : selectedDate
+      );
+    }
+
+    function buildLessonCardHtml(l, isoDate, dateLabel, extraDateHeader, isPast) {
+      var key = makeLessonKey(selectedGroup, isoDate, l);
+      var bm = bookmarks[key];
+      var badge = l.type ? '<span class="badge ' + badgeClass(l.type) + '">' + escapeHtml(l.type) + '</span>' : '';
+      var room = l.room ? '<span class="room">ауд. ' + escapeHtml(l.room) + '</span>' : '';
+      var time = l.time ? l.time : '';
+      var subj = l.subject ? l.subject : '';
+      var teach = l.teacher ? l.teacher : '';
+      var subText = dateLabel + (time ? ' • ' + time : '');
+
+      var cardCls = 'card' + (bm ? ' bookmarked' : '') + (isPast ? ' past-bm' : '');
+      var noteHtml = '';
+      if (bm) {
+        var noteText = bm.note ? bm.note : 'Отмечено';
+        noteHtml = '<div class="note-pill js-open-bm" data-key="' + escapeHtml(key)
+          + '" data-subj="' + escapeHtml(subj)
+          + '" data-sub="' + escapeHtml(subText) + '">🔖 ' + escapeHtml(noteText) + '</div>';
+      }
+
+      var headerDateHtml = extraDateHeader
+        ? '<div class="bm-date-label">' + escapeHtml(extraDateHeader) + '</div>'
+        : '';
+
+      return '<div class="' + cardCls + '">'
+        + headerDateHtml
+        + '<div class="card-top">'
+        + '<span class="time">' + escapeHtml(time) + '</span>'
+        + '<div class="card-top-right">'
+        + badge
+        + '<button type="button" class="bm-btn' + (bm ? ' saved' : '') + ' js-open-bm" '
+        + 'data-key="' + escapeHtml(key) + '" '
+        + 'data-subj="' + escapeHtml(subj) + '" '
+        + 'data-sub="' + escapeHtml(subText) + '" '
+        + 'title="Отметить пару">' + bookmarkSvg(!!bm) + '</button>'
+        + '</div>'
+        + '</div>'
+        + '<div class="subject">' + escapeHtml(subj) + '</div>'
+        + noteHtml
+        + '<div class="meta">'
+        + '<span>' + escapeHtml(teach) + '</span>'
+        + room
+        + '</div>'
+        + '</div>';
+    }
+
+    function bindBookmarkClicks(container) {
+      var btns = container.querySelectorAll('.js-open-bm');
+      for (var i = 0; i < btns.length; i++) {
+        btns[i].onclick = function() {
+          openNoteModal(
+            this.getAttribute('data-key'),
+            this.getAttribute('data-subj'),
+            this.getAttribute('data-sub')
+          );
+        };
+      }
+    }
+
+    function renderLessons(lessons, isoDate, dateLabel) {
+      var box = document.getElementById('lessons');
+      if (!lessons.length) {
+        box.innerHTML = '<div class="empty">В этот день пар нет</div>';
+        return;
+      }
+      var html = '';
+
+      var firstT = parseTimeRange(lessons[0].time);
+      if (firstT && firstT.start >= 600 && firstT.start <= 850) {
+        var morningDiff = firstT.start - 510;
+        html += '<div class="window-row">'
+          + '<span>☕️ Окно • ' + formatDuration(morningDiff) + '</span>'
+          + '<span>08:30–' + firstT.startStr + '</span>'
+          + '</div>';
+      }
+
+      for (var i = 0; i < lessons.length; i++) {
+        var l = lessons[i];
+        html += buildLessonCardHtml(l, isoDate, dateLabel, '', false);
+
+        if (i < lessons.length - 1) {
+          var curT = parseTimeRange(l.time);
+          var nextT = parseTimeRange(lessons[i + 1].time);
+          if (curT && nextT && nextT.start > curT.end) {
+            var diff = nextT.start - curT.end;
+            var rangeStr = curT.endStr + '–' + nextT.startStr;
+            if (diff >= 90) {
+              html += '<div class="window-row">'
+                + '<span>☕️ Окно • ' + formatDuration(diff) + '</span>'
+                + '<span>' + rangeStr + '</span>'
+                + '</div>';
+            } else {
+              html += '<div class="break-row">'
+                + '<span>🏃 Перемена ' + formatDuration(diff) + '</span>'
+                + '<span>' + rangeStr + '</span>'
+                + '</div>';
+            }
+          }
+        }
+      }
+      box.innerHTML = html;
+      bindBookmarkClicks(box);
+    }
+
+    function renderBookmarksList() {
+      var box = document.getElementById('lessons');
+      var groupDays = (data.groups && data.groups[selectedGroup]) ? data.groups[selectedGroup] : {};
+      var isoDates = Object.keys(groupDays).sort();
+      var todayIso = new Date().toISOString().slice(0, 10);
+
+      var upcomingHtml = '';
+      var pastHtml = '';
+
+      for (var i = 0; i < isoDates.length; i++) {
+        var iso = isoDates[i];
+        var d = groupDays[iso];
+        var lessons = (d && d.lessons) ? d.lessons : [];
+        var dateLabel = (d.weekday ? d.weekday + ', ' : '') + (d.date || iso);
+        for (var j = 0; j < lessons.length; j++) {
+          var l = lessons[j];
+          var key = makeLessonKey(selectedGroup, iso, l);
+          if (!bookmarks[key]) continue;
+          var isPast = iso < todayIso;
+          var card = buildLessonCardHtml(l, iso, dateLabel, dateLabel, isPast);
+          if (isPast) {
+            pastHtml += card;
+          } else {
+            upcomingHtml += card;
+          }
+        }
+      }
+
+      if (!upcomingHtml && !pastHtml) {
+        box.innerHTML = '<div class="empty">Закладок пока нет.<br>Нажми на иконку закладки на любой паре, чтобы отметить доклад или важное занятие.</div>';
+        return;
+      }
+
+      var html = '';
+      if (upcomingHtml) {
+        html += '<div class="section-label">Предстоящие</div>' + upcomingHtml;
+      }
+      if (pastHtml) {
+        html += '<div class="section-label">Прошедшие</div>' + pastHtml;
+      }
+      box.innerHTML = html;
+      bindBookmarkClicks(box);
+    }
+
+    document.getElementById('groupSelect').onchange = function(e) {
+      selectedGroup = e.target.value;
+      try {
+        localStorage.setItem('bagsu_group', selectedGroup);
+      } catch (err) {}
+      selectedDate = '';
+      renderView();
+    };
+
+    document.getElementById('bookmarksBtn').onclick = function() {
+      showBookmarksOnly = !showBookmarksOnly;
+      renderView();
+    };
+
+    document.getElementById('refreshBtn').onclick = loadSchedule;
+
+    document.getElementById('modalCancel').onclick = closeNoteModal;
+    document.getElementById('noteModal').onclick = function(e) {
+      if (e.target === this) closeNoteModal();
+    };
+
+    document.getElementById('modalSave').onclick = function() {
+      if (!currentModalKey) return;
+      var noteVal = document.getElementById('noteInput').value.trim();
+      bookmarks[currentModalKey] = { note: noteVal, savedAt: Date.now() };
+      saveBookmarks();
+      closeNoteModal();
+      renderView();
+    };
+
+    document.getElementById('modalRemove').onclick = function() {
+      if (!currentModalKey) return;
+      delete bookmarks[currentModalKey];
+      saveBookmarks();
+      closeNoteModal();
+      renderView();
+    };
+
+    document.getElementById('noteInput').onkeydown = function(e) {
+      if (e.key === 'Enter') {
+        document.getElementById('modalSave').click();
+      }
+    };
+
+    var quickTags = document.querySelectorAll('.quick-tag');
+    for (var t = 0; t < quickTags.length; t++) {
+      quickTags[t].onclick = function() {
+        var inp = document.getElementById('noteInput');
+        inp.value = this.getAttribute('data-tag');
+        inp.focus();
+      };
+    }
+
+    loadSchedule();
+  </script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js');
+    }
+  </script>
+  <canvas id="snow" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:9999"></canvas>
+  <script>
+  (() => {
+    const c = document.getElementById('snow'), ctx = c.getContext('2d');
+    let w, h, dpr = Math.min(devicePixelRatio || 1, 2), rgb = '255,255,255', frame = 0;
+
+    const resize = () => {
+      dpr = Math.min(devicePixelRatio || 1, 2);
+      w = innerWidth; h = innerHeight;
+      c.width = w * dpr; c.height = h * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+
+    const updateColor = () => {
+      const parse = el => getComputedStyle(el).backgroundColor.match(/\d+/g);
+      let m = parse(document.body);
+      if (!m || (m.length === 4 && +m[3] === 0)) m = parse(document.documentElement);
+      const light = m && !(m.length === 4 && +m[3] === 0) && (m[0] * 0.299 + m[1] * 0.587 + m[2] * 0.114) > 150;
+      rgb = light ? '105,148,208' : '255,255,255';
+    };
+
+    resize(); updateColor();
+    addEventListener('resize', resize);
+
+    const flakes = Array.from({ length: w < 600 ? 36 : 60 }, () => {
+      const r = 3.5 + Math.random() * 7.5;
+      return {
+        x: Math.random() * w,
+        y: Math.random() * h,
+        r,
+        vy: 0.35 + (r / 11) * 0.9,
+        vx: (Math.random() - 0.5) * 0.35,
+        a: 0.14 + Math.random() * 0.45,
+        p: Math.random() * Math.PI * 2,
+        rot: Math.random() * Math.PI,
+        vr: (Math.random() - 0.5) * 0.02,
+        detail: r > 6.5
+      };
+    });
+
+    const drawFlake = f => {
+      ctx.save();
+      ctx.translate(f.x, f.y);
+      ctx.rotate(f.rot);
+      ctx.strokeStyle = 'rgba(' + rgb + ',' + f.a + ')';
+      ctx.lineWidth = Math.max(0.75, f.r * 0.11);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, -f.r);
+        ctx.moveTo(-f.r * 0.28, -f.r * 0.84);
+        ctx.lineTo(0, -f.r * 0.62);
+        ctx.lineTo(f.r * 0.28, -f.r * 0.84);
+        if (f.detail) {
+          ctx.moveTo(-f.r * 0.22, -f.r * 0.52);
+          ctx.lineTo(0, -f.r * 0.35);
+          ctx.lineTo(f.r * 0.22, -f.r * 0.52);
+        }
+        ctx.rotate(Math.PI / 3);
+      }
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    (function loop() {
+      requestAnimationFrame(loop);
+      if (document.hidden) return;
+      if (++frame % 30 === 0) updateColor();
+      ctx.clearRect(0, 0, w, h);
+      for (const f of flakes) {
+        f.y += f.vy;
+        f.x += f.vx + Math.sin(f.y * 0.012 + f.p) * 0.35;
+        f.rot += f.vr;
+        if (f.y > h + f.r + 4) { f.y = -f.r - 4; f.x = Math.random() * w; }
+        if (f.x > w + f.r + 4) f.x = -f.r - 4;
+        if (f.x < -f.r - 4) f.x = w + f.r + 4;
+        drawFlake(f);
+      }
+    })();
+  })();
+  </script>
+</body>
+</html><!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Расписание Академии</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #F4F6FA;
+      --surface: #FFFFFF;
+      --surface-var: #E9EEF7;
+      --primary: #1E4E8C;
+      --text: #131924;
+      --text-sec: #5D687A;
+      --outline: #D8E0EC;
+      --window-bg: #FFF7ED;
+      --window-border: #FDBA74;
+      --window-text: #C2410C;
     }
     [data-theme="dark"] {
       --bg: #0E1117;
